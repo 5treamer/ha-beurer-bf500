@@ -1,0 +1,105 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Choose the scale",
+        "description": "Step on the scale briefly so it wakes up and can be found.",
+        "data": { "address": "Scale" }
+      },
+      "bluetooth_confirm": {
+        "title": "Beurer BF 500 found",
+        "description": "Set up {name} ({address})? Afterwards, add the people (up to 8) under the integration."
+      }
+    },
+    "abort": {
+      "already_configured": "This scale is already set up.",
+      "no_devices_found": "No scale found. Step on it so it wakes up, then try again.",
+      "not_supported": "This device does not look like a Beurer BF 500."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Where measurements are stored",
+        "description": "Folder for the measurement files. Leave empty for the default (/share/beurer_bf500, readable by OpenGymNutri).",
+        "data": { "data_dir": "Folder" }
+      }
+    }
+  },
+  "config_subentries": {
+    "person": {
+      "entry_type": "Person",
+      "initiate_flow": { "user": "Add person" },
+      "step": {
+        "user": {
+          "title": "Add person",
+          "menu_options": {
+            "existing": "The user slot already exists on the scale (e.g. from the Beurer app)",
+            "register": "Create a new user slot on the scale (experimental)"
+          }
+        },
+        "existing": {
+          "title": "Connect an existing user slot",
+          "description": "Each slot belongs to exactly one person. The scale only releases a slot's measurements with the right PIN.",
+          "data": { "name": "Name", "slot": "User slot on the scale", "pin": "PIN (4 digits)" }
+        },
+        "register": {
+          "title": "Create a new user slot",
+          "description": "The scale needs date of birth, sex and height to compute body fat, water and muscle. You choose the PIN here.",
+          "data": {
+            "name": "Name",
+            "pin": "New PIN (4 digits)",
+            "birth_date": "Date of birth",
+            "gender": "Sex",
+            "height": "Height"
+          }
+        },
+        "reconfigure": {
+          "title": "Edit person",
+          "description": "User slot {slot} stays the same. For another slot, delete the person and add them again – otherwise two people's measurements would mix.",
+          "data": { "name": "Name", "pin": "PIN (4 digits)" }
+        }
+      },
+      "progress": {
+        "wait_for_scale": "Step on the scale (or tap it) now so it wakes up. Waiting up to 2 minutes."
+      },
+      "error": {
+        "name_required": "Please enter a name.",
+        "name_taken": "That name is already used.",
+        "slot_taken": "That user slot is already taken.",
+        "invalid_pin": "The PIN has exactly 4 digits.",
+        "invalid_date": "Invalid date of birth."
+      },
+      "abort": {
+        "all_slots_used": "All 8 user slots are taken.",
+        "reconfigure_successful": "Saved.",
+        "register_failed": "Creating the slot failed: {error}",
+        "slot_conflict": "The scale assigned slot {slot}, which already belongs to another person in Home Assistant. Please check the user slots."
+      }
+    }
+  },
+  "selector": {
+    "gender": { "options": { "male": "Male", "female": "Female" } }
+  },
+  "entity": {
+    "sensor": {
+      "weight": { "name": "Weight" },
+      "body_fat": { "name": "Body fat" },
+      "water": { "name": "Body water" },
+      "muscle": { "name": "Muscle" },
+      "muscle_mass": { "name": "Muscle mass" },
+      "bmi": { "name": "BMI" },
+      "bmr": { "name": "Basal metabolic rate" },
+      "impedance": { "name": "Impedance" },
+      "last_measurement": { "name": "Last measurement" },
+      "last_sync": { "name": "Last sync" }
+    }
+  },
+  "issues": {
+    "consent_failed": {
+      "title": "Scale: no access to slot {slot} ({name})",
+      "description": "The scale refused the data of slot {slot}: {error}. Check the PIN under Settings → Devices & services → Beurer BF 500 → {name} → Reconfigure."
+    }
+  }
+}

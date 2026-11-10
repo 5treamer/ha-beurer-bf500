@@ -22,14 +22,21 @@ getrennt: in der Waage, in Home Assistant und in den Dateien, die OpenGymNutri l
 
 ## Installation
 
-### Von Hand (empfohlen, weil das Repository privat ist)
-HACS kann private Repositories nicht zuverlässig einbinden. Deshalb:
+### Über den Add-on-Store (empfohlen)
+Das Repository enthält ein kleines Installer-Add-on, das die Integration nach
+`/config/custom_components` kopiert:
 
-1. Den Ordner `custom_components/beurer_bf500` nach `/config/custom_components/` kopieren, z. B.
-   mit dem Samba- oder dem File-Editor-Add-on.
-2. Home Assistant neu starten.
+1. Einstellungen → Add-ons → Add-on-Store → ⋮ → **Repositories** → dieses Repository eintragen
+   (privat: so wie OpenGymNutri).
+2. **Beurer BF 500 Installer** installieren und starten, danach Home Assistant neu starten.
+3. Bei Updates: Add-on aktualisieren, starten, Home Assistant neu starten.
 
-Für Updates denselben Ordner ersetzen und neu starten.
+Details: [`beurer_bf500_installer/DOCS.md`](beurer_bf500_installer/DOCS.md).
+
+### Von Hand
+Den Ordner `custom_components/beurer_bf500` nach `/config/custom_components/` kopieren, z. B.
+mit dem Samba- oder dem File-Editor-Add-on, und Home Assistant neu starten. HACS kann private
+Repositories nicht zuverlässig einbinden.
 
 ### Einrichten
 1. Stell dich kurz auf die Waage. Home Assistant zeigt sie unter **Einstellungen → Geräte &
@@ -124,6 +131,11 @@ logger:
 python3 -m venv .venv && .venv/bin/pip install -r requirements_test.txt
 .venv/bin/pytest
 ```
+
+Nach jeder Änderung an der Integration `python3 scripts/sync_addon.py` ausführen und die
+Version in `beurer_bf500_installer/config.yaml` mit `manifest.json` gleichziehen. Das Add-on
+bringt eine eigene Kopie mit, weil sein Docker-Build nur den eigenen Ordner sieht. Die Tests
+schlagen fehl, solange Kopie oder Version abweichen.
 
 `protocol.py` (Bytes ↔ Werte), `session.py` (Ablauf einer Verbindung) und `store.py` (Dateien)
 sind frei von Home Assistant und einzeln getestet. `coordinator.py`, `sensor.py` und

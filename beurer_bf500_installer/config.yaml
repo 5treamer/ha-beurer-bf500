@@ -1,0 +1,20 @@
+name: Beurer BF 500 Installer
+# Immer gleich der Version der Integration (manifest.json). Dadurch zeigt Home Assistant ein
+# Update an, sobald es eine neue Integrationsversion gibt. tests/test_addon.py prüft das.
+version: "0.1.0"
+slug: beurer_bf500_installer
+description: >-
+  Installiert oder aktualisiert die Integration "Beurer BF 500" in
+  /config/custom_components. Läuft einmal und beendet sich.
+url: https://github.com/littlegitprojects/ha-beurer-bf500
+arch:
+  - aarch64
+  - amd64
+  - armv7
+startup: once
+boot: auto
+init: false
+# Schreibzugriff nur auf den HA-Konfigurationsordner (/homeassistant im Container). Das Skript
+# ändert dort ausschließlich custom_components/beurer_bf500. Kein Netzwerk, keine HA-API.
+map:
+  - homeassistant_config:rw
