@@ -1,0 +1,105 @@
+{
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Waage auswählen",
+        "description": "Stell dich kurz auf die Waage, damit sie aufwacht und gefunden wird.",
+        "data": { "address": "Waage" }
+      },
+      "bluetooth_confirm": {
+        "title": "Beurer BF 500 gefunden",
+        "description": "{name} ({address}) einrichten? Danach fügst du unter der Integration die Personen hinzu (bis zu 8)."
+      }
+    },
+    "abort": {
+      "already_configured": "Diese Waage ist schon eingerichtet.",
+      "no_devices_found": "Keine Waage gefunden. Stell dich kurz drauf, damit sie aufwacht, und versuch es dann noch einmal.",
+      "not_supported": "Das Gerät sieht nicht wie eine Beurer BF 500 aus."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Ablageort der Messdaten",
+        "description": "Ordner für die Messdateien. Leer lassen für die Voreinstellung (/share/beurer_bf500, dort kann OpenGymNutri sie lesen).",
+        "data": { "data_dir": "Ordner" }
+      }
+    }
+  },
+  "config_subentries": {
+    "person": {
+      "entry_type": "Person",
+      "initiate_flow": { "user": "Person hinzufügen" },
+      "step": {
+        "user": {
+          "title": "Person hinzufügen",
+          "menu_options": {
+            "existing": "Nutzerplatz gibt es schon auf der Waage (z. B. aus der Beurer-App)",
+            "register": "Neuen Nutzerplatz auf der Waage anlegen (experimentell)"
+          }
+        },
+        "existing": {
+          "title": "Vorhandenen Nutzerplatz verbinden",
+          "description": "Jeder Platz gehört genau einer Person. Die Waage gibt die Messungen eines Platzes nur mit dem richtigen PIN heraus.",
+          "data": { "name": "Name", "slot": "Nutzerplatz auf der Waage", "pin": "PIN (4 Ziffern)" }
+        },
+        "register": {
+          "title": "Neuen Nutzerplatz anlegen",
+          "description": "Die Waage braucht Geburtsdatum, Geschlecht und Größe, um Körperfett, Wasser und Muskeln zu berechnen. Den PIN legst du hier selbst fest.",
+          "data": {
+            "name": "Name",
+            "pin": "Neuer PIN (4 Ziffern)",
+            "birth_date": "Geburtsdatum",
+            "gender": "Geschlecht",
+            "height": "Größe"
+          }
+        },
+        "reconfigure": {
+          "title": "Person ändern",
+          "description": "Nutzerplatz {slot} bleibt gleich. Für einen anderen Platz die Person löschen und neu hinzufügen – sonst würden Messungen zweier Personen vermischt.",
+          "data": { "name": "Name", "pin": "PIN (4 Ziffern)" }
+        }
+      },
+      "progress": {
+        "wait_for_scale": "Stell dich jetzt kurz auf die Waage (oder tippe sie an), damit sie aufwacht. Ich warte bis zu 2 Minuten."
+      },
+      "error": {
+        "name_required": "Bitte einen Namen eingeben.",
+        "name_taken": "Diesen Namen gibt es schon.",
+        "slot_taken": "Dieser Nutzerplatz ist schon vergeben.",
+        "invalid_pin": "Der PIN besteht aus genau 4 Ziffern.",
+        "invalid_date": "Ungültiges Geburtsdatum."
+      },
+      "abort": {
+        "all_slots_used": "Alle 8 Nutzerplätze sind vergeben.",
+        "reconfigure_successful": "Gespeichert.",
+        "register_failed": "Anlegen fehlgeschlagen: {error}",
+        "slot_conflict": "Die Waage hat Platz {slot} vergeben, der in Home Assistant schon einer anderen Person gehört. Bitte prüfe die Nutzerplätze."
+      }
+    }
+  },
+  "selector": {
+    "gender": { "options": { "male": "Männlich", "female": "Weiblich" } }
+  },
+  "entity": {
+    "sensor": {
+      "weight": { "name": "Gewicht" },
+      "body_fat": { "name": "Körperfett" },
+      "water": { "name": "Körperwasser" },
+      "muscle": { "name": "Muskelanteil" },
+      "muscle_mass": { "name": "Muskelmasse" },
+      "bmi": { "name": "BMI" },
+      "bmr": { "name": "Grundumsatz" },
+      "impedance": { "name": "Impedanz" },
+      "last_measurement": { "name": "Letzte Messung" },
+      "last_sync": { "name": "Letzter Abruf" }
+    }
+  },
+  "issues": {
+    "consent_failed": {
+      "title": "Waage: kein Zugriff auf Platz {slot} ({name})",
+      "description": "Die Waage hat die Daten von Platz {slot} nicht herausgegeben: {error}. Prüfe den PIN unter Einstellungen → Geräte & Dienste → Beurer BF 500 → {name} → Neu konfigurieren."
+    }
+  }
+}
