@@ -19,6 +19,10 @@ class FakeScale:
         self.services = self
         self.free_slot = None
         self.db_increment = 5
+        self.user_list = []
+        self.live = []  # sent when the weighing in progress finishes (after 0xFFF4 <- 00)
+        self.paired_after_reads = 0  # battery reads refused before the link counts as paired
+        self.is_connected = True
 
     # services.get_characteristic
     def get_characteristic(self, uuid):
@@ -34,6 +38,9 @@ class FakeScale:
 
     async def read_gatt_char(self, uuid):
         if uuid == p.CHAR_BATTERY_LEVEL:
+            if self.paired_after_reads > 0:
+                self.paired_after_reads -= 1
+                raise PermissionError("GATT Protocol Error: Insufficient Authentication")
             return bytearray([87])
         if uuid == p.CHAR_DATABASE_CHANGE_INCREMENT:
             return bytearray(self.db_increment.to_bytes(4, "little"))
@@ -45,6 +52,16 @@ class FakeScale:
     async def write_gatt_char(self, uuid, data, response=True):
         data = bytes(data)
         self.writes.append((uuid, data))
+        if uuid == p.CHAR_BEURER_USER_LIST:
+            for entry in self.user_list:
+                self._send(uuid, entry)
+            self._send(uuid, b"\x01")
+            return
+        if uuid == p.CHAR_BEURER_TAKE_MEASUREMENT:
+            live, self.live = self.live, []
+            for char, payload in live:
+                self._send(char, payload)
+            return
         if uuid != p.CHAR_USER_CONTROL_POINT:
             return
         op = data[0]

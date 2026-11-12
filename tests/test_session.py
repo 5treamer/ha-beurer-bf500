@@ -3,7 +3,13 @@ from datetime import datetime
 import pytest
 
 from custom_components.beurer_bf500 import protocol as p
-from custom_components.beurer_bf500.session import ScaleSession, SlotCredentials, merge_readings
+from custom_components.beurer_bf500 import session as session_mod
+from custom_components.beurer_bf500.session import (
+    NotPairedError,
+    ScaleSession,
+    SlotCredentials,
+    merge_readings,
+)
 
 from .fake_client import FakeScale
 from .helpers import body, weight
@@ -12,7 +18,8 @@ W, B = p.CHAR_WEIGHT_MEASUREMENT, p.CHAR_BODY_COMPOSITION_MEASUREMENT
 T1 = datetime(2026, 11, 9, 7, 0, 0)
 T2 = datetime(2026, 11, 10, 7, 5, 0)
 
-FAST = {"idle": 0.05, "limit": 1.0}
+FAST = {"idle": 0.05, "limit": 1.0, "live_wait": 0}
+LIVE = {"idle": 0.05, "limit": 1.0, "live_wait": 1.0}
 
 
 async def test_each_slot_gets_only_its_own_readings():
@@ -109,3 +116,101 @@ async def test_register_user_refused():
     scale = FakeScale({})
     with pytest.raises(RuntimeError):
         await ScaleSession(scale).register_user(5678, (1990, 5, 17), True, 165)
+
+
+# ---------------------------------------------------------------------------------------------
+# Behaviour seen on a real BF 500 (2026-11-12)
+# ---------------------------------------------------------------------------------------------
+
+REAL_WEIGHT = bytes.fromhex("0e1838ea070b0c0e2a3203cd004e07")
+REAL_BODY = bytes.fromhex("98037200e61cc2011c2fdc234e11")
+
+
+async def test_real_weighing_pairs_weight_with_untimed_body():
+    scale = FakeScale({3: (1234, [(W, REAL_WEIGHT), (B, REAL_BODY)])})
+    res = await ScaleSession(scale).fetch([SlotCredentials(3, 1234)], **FAST)
+    (m,) = res.slots[3].measurements
+    assert m.weight_kg == 71.8 and m.timestamp == datetime(2026, 11, 12, 14, 42, 50)
+    assert m.body_fat_pct == 11.4 and m.water_pct == 63.9 and m.muscle_pct == 45.0
+    assert m.body.bmr_kcal == 1768 and m.body.impedance_ohm == 443.0
+
+
+def test_merge_untimed_bodies_in_arrival_order():
+    w = [p.WeightReading(80.0, T1), p.WeightReading(79.0, T2)]
+    b = [p.BodyCompositionReading(15.0), p.BodyCompositionReading(16.0)]
+    out = merge_readings(1, w, b)
+    assert [(m.weight_kg, m.body_fat_pct) for m in out] == [(80.0, 15.0), (79.0, 16.0)]
+
+
+async def test_reads_user_list():
+    scale = FakeScale({3: (1234, [(W, REAL_WEIGHT)])})
+    scale.user_list = [bytes.fromhex("0001ffffffd1070815bb0003")]
+    res = await ScaleSession(scale).fetch([SlotCredentials(3, 1234)], **FAST)
+    assert [u.slot for u in res.users] == [1]
+
+
+async def test_stored_weighing_needs_no_measurement_request():
+    # Seen on the scale: a weighing taken offline arrives right behind the consent.
+    scale = FakeScale({3: (1234, [(W, REAL_WEIGHT), (B, REAL_BODY)])})
+    res = await ScaleSession(scale).fetch([SlotCredentials(3, 1234)], **LIVE)
+    assert len(res.slots[3].measurements) == 1
+    assert all(uuid != p.CHAR_BEURER_TAKE_MEASUREMENT for uuid, _ in scale.writes)
+
+
+async def test_weighing_in_progress_is_waited_for():
+    scale = FakeScale({3: (1234, [])})
+    scale.live = [(W, REAL_WEIGHT), (B, REAL_BODY)]
+    res = await ScaleSession(scale).fetch([SlotCredentials(3, 1234)], **LIVE)
+    (m,) = res.slots[3].measurements
+    assert m.weight_kg == 71.8 and m.body_fat_pct == 11.4
+    assert (p.CHAR_BEURER_TAKE_MEASUREMENT, b"\x00") in scale.writes
+
+
+async def test_live_weighing_of_someone_else_is_not_given_to_the_standing_consent():
+    # Slots 1 and 3 configured; consent for 3 stands when slot 1's weighing finishes.
+    scale = FakeScale({1: (1111, []), 3: (1234, [])})
+    scale.live = [(W, weight(82.0, T1, 1))]
+    res = await ScaleSession(scale).fetch(
+        [SlotCredentials(1, 1111), SlotCredentials(3, 1234)], **LIVE
+    )
+    assert res.slots[3].measurements == []
+    assert res.dropped == 1
+
+
+async def test_wrong_pin_never_requests_a_measurement():
+    scale = FakeScale({3: (1234, [])})
+    await ScaleSession(scale).fetch([SlotCredentials(3, 1)], **LIVE)
+    assert all(uuid != p.CHAR_BEURER_TAKE_MEASUREMENT for uuid, _ in scale.writes)
+
+
+async def test_access_check_and_wait_for_pairing(monkeypatch):
+    monkeypatch.setattr(session_mod, "ACCESS_RETRY", 0.01)
+    scale = FakeScale({})
+    scale.paired_after_reads = 3
+    session = ScaleSession(scale)
+    assert not await session.has_access()
+    await session.wait_for_access(1.0)  # two more refusals, then the SET button was pressed
+    assert await session.has_access()
+
+
+async def test_wait_for_pairing_gives_up(monkeypatch):
+    monkeypatch.setattr(session_mod, "ACCESS_RETRY", 0.01)
+    scale = FakeScale({})
+    scale.paired_after_reads = 10_000
+    with pytest.raises(NotPairedError):
+        await ScaleSession(scale).wait_for_access(0.05)
+
+
+async def test_the_pin_is_never_logged(caplog):
+    caplog.set_level("DEBUG")
+    scale = FakeScale({3: (7391, [(W, REAL_WEIGHT)])})
+    await ScaleSession(scale).fetch([SlotCredentials(3, 7391)], **FAST)
+    assert "7391" not in caplog.text and "df1c" not in caplog.text.lower()
+    assert "RX weight 0e1838" in caplog.text
+
+
+async def test_register_user_writes_activity():
+    scale = FakeScale({})
+    scale.free_slot = 3
+    await ScaleSession(scale).register_user(5678, (2001, 8, 21), False, 187, activity=3)
+    assert dict(scale.writes)[p.CHAR_BEURER_ACTIVITY] == b"\x03"

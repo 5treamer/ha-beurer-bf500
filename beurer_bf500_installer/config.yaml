@@ -1,7 +1,7 @@
 name: Beurer BF 500 Installer
 # Immer gleich der Version der Integration (manifest.json). Dadurch zeigt Home Assistant ein
 # Update an, sobald es eine neue Integrationsversion gibt. tests/test_addon.py prüft das.
-version: "0.1.0"
+version: "0.2.0"
 slug: beurer_bf500_installer
 description: >-
   Installiert oder aktualisiert die Integration "Beurer BF 500" in

@@ -5,7 +5,9 @@
       "user": {
         "title": "Choose the scale",
         "description": "Step on the scale briefly so it wakes up and can be found.",
-        "data": { "address": "Scale" }
+        "data": {
+          "address": "Scale"
+        }
       },
       "bluetooth_confirm": {
         "title": "Beurer BF 500 found",
@@ -23,14 +25,18 @@
       "init": {
         "title": "Where measurements are stored",
         "description": "Folder for the measurement files. Leave empty for the default (/share/beurer_bf500, readable by OpenGymNutri).",
-        "data": { "data_dir": "Folder" }
+        "data": {
+          "data_dir": "Folder"
+        }
       }
     }
   },
   "config_subentries": {
     "person": {
       "entry_type": "Person",
-      "initiate_flow": { "user": "Add person" },
+      "initiate_flow": {
+        "user": "Add person"
+      },
       "step": {
         "user": {
           "title": "Add person",
@@ -42,7 +48,11 @@
         "existing": {
           "title": "Connect an existing user slot",
           "description": "Each slot belongs to exactly one person. The scale only releases a slot's measurements with the right PIN.",
-          "data": { "name": "Name", "slot": "User slot on the scale", "pin": "PIN (4 digits)" }
+          "data": {
+            "name": "Name",
+            "slot": "User slot on the scale",
+            "pin": "PIN (4 digits)"
+          }
         },
         "register": {
           "title": "Create a new user slot",
@@ -58,7 +68,10 @@
         "reconfigure": {
           "title": "Edit person",
           "description": "User slot {slot} stays the same. For another slot, delete the person and add them again – otherwise two people's measurements would mix.",
-          "data": { "name": "Name", "pin": "PIN (4 digits)" }
+          "data": {
+            "name": "Name",
+            "pin": "PIN (4 digits)"
+          }
         }
       },
       "progress": {
@@ -80,26 +93,55 @@
     }
   },
   "selector": {
-    "gender": { "options": { "male": "Male", "female": "Female" } }
+    "gender": {
+      "options": {
+        "male": "Male",
+        "female": "Female"
+      }
+    }
   },
   "entity": {
     "sensor": {
-      "weight": { "name": "Weight" },
-      "body_fat": { "name": "Body fat" },
-      "water": { "name": "Body water" },
-      "muscle": { "name": "Muscle" },
-      "muscle_mass": { "name": "Muscle mass" },
-      "bmi": { "name": "BMI" },
-      "bmr": { "name": "Basal metabolic rate" },
-      "impedance": { "name": "Impedance" },
-      "last_measurement": { "name": "Last measurement" },
-      "last_sync": { "name": "Last sync" }
+      "weight": {
+        "name": "Weight"
+      },
+      "body_fat": {
+        "name": "Body fat"
+      },
+      "water": {
+        "name": "Body water"
+      },
+      "muscle": {
+        "name": "Muscle"
+      },
+      "muscle_mass": {
+        "name": "Muscle mass"
+      },
+      "bmi": {
+        "name": "BMI"
+      },
+      "bmr": {
+        "name": "Basal metabolic rate"
+      },
+      "impedance": {
+        "name": "Impedance"
+      },
+      "last_measurement": {
+        "name": "Last measurement"
+      },
+      "last_sync": {
+        "name": "Last sync"
+      }
     }
   },
   "issues": {
     "consent_failed": {
       "title": "Scale: no access to slot {slot} ({name})",
       "description": "The scale refused the data of slot {slot}: {error}. Check the PIN under Settings → Devices & services → Beurer BF 500 → {name} → Reconfigure."
+    },
+    "pairing_failed": {
+      "title": "Scale: pairing not completed",
+      "description": "The scale needs a one-time Bluetooth pairing. Step on the scale. As soon as it shows a six-digit code, press the SET button on the scale within 30 seconds. Home Assistant tries again at the next weighing. Pairing needs a Bluetooth adapter attached to Home Assistant itself (not a Bluetooth proxy)."
     }
   }
 }

@@ -19,6 +19,8 @@ DATA_SUBDIR = "beurer_bf500"
 SYNC_COOLDOWN = 60.0
 # How long "add a new person on the scale" waits for the scale to wake up.
 REGISTER_WAIT = 120.0
+# First connection only: how long to wait for someone to press SET on the scale.
+PAIRING_WAIT = 60.0
 
 EVENT_MEASUREMENT = f"{DOMAIN}_measurement"
 

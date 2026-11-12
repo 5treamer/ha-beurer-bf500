@@ -75,7 +75,7 @@ def test_fresh_install_update_and_noop(tmp_path):
     (dest / "stale.py").write_text("old")
     r = _run(SRC, cfg)
     assert r.returncode == 0, r.stderr
-    assert "0.0.9 -> 0.1.0" in r.stdout
+    assert "0.0.9 -> 0.2.0" in r.stdout
     assert not (dest / "stale.py").exists()
     assert _files(dest) == _files(SRC)
 

@@ -1,9 +1,11 @@
-"""Bluetooth protocol of the Beurer BF 500 (Bluetooth SIG standard profiles).
+"""Bluetooth protocol of the Beurer BF 500 (Bluetooth SIG standard profiles + one Beurer service).
 
-The BF 500 does not broadcast its readings. A client connects, proves which scale user it
+The BF 500 does not broadcast its readings. A client connects over a bonded, encrypted link
+(the scale refuses every read, write and subscription otherwise), proves which scale user it
 speaks for (User Data Service: user index + 4-digit consent code) and then receives that
-user's stored measurements as indications of the Weight Measurement and Body Composition
-Measurement characteristics.
+user's measurements as indications of the Weight Measurement and Body Composition
+Measurement characteristics. Verified against a real BF 500 (firmware 1.13) on 2026-11-12,
+see docs/PROTOCOL.md for the captured bytes.
 
 Everything here is pure: byte layouts in, dataclasses out. No Home Assistant, no bleak.
 """
@@ -38,6 +40,17 @@ CHAR_HEIGHT = _uuid16(0x2A8E)
 CHAR_CURRENT_TIME = _uuid16(0x2A2B)
 CHAR_BATTERY_LEVEL = _uuid16(0x2A19)
 
+# Beurer's own service 0xFFFF on the BF 500 (layout as in openScale's BF500 driver).
+SERVICE_BEURER = _uuid16(0xFFFF)
+CHAR_BEURER_USER_LIST = _uuid16(0xFFF1)  # write 00 -> one notification per user, then 01
+CHAR_BEURER_ACTIVITY = _uuid16(0xFFF2)  # activity level 1-5 of the consented user
+CHAR_BEURER_TAKE_MEASUREMENT = _uuid16(0xFFF4)  # write 00 after consent; notifies 01 when done
+
+USER_LIST_REQUEST = b"\x00"
+TAKE_MEASUREMENT_REQUEST = b"\x00"
+USER_LIST_COMPLETE = 0x01
+USER_LIST_EMPTY = 0x02
+
 # User Control Point op codes / result codes
 UCP_REGISTER_NEW_USER = 0x01
 UCP_CONSENT = 0x02
@@ -54,7 +67,8 @@ UCP_RESULT_TEXT = {
     UCP_RESULT_SUCCESS: "success",
     UCP_RESULT_NOT_SUPPORTED: "op code not supported",
     UCP_RESULT_INVALID_PARAMETER: "invalid parameter",
-    UCP_RESULT_FAILED: "operation failed",
+    # The BF 500 answers a consent with a wrong PIN with "failed", not with "not authorized".
+    UCP_RESULT_FAILED: "operation failed (wrong PIN, empty slot or no free slot)",
     UCP_RESULT_NOT_AUTHORIZED: "user not authorized (wrong PIN or empty slot)",
 }
 
@@ -122,9 +136,51 @@ def height_payload(height_cm: int) -> bytes:
     return struct.pack("<H", height_cm)
 
 
+def activity_payload(level: int) -> bytes:
+    if not 1 <= level <= 5:
+        raise ValueError("activity level must be 1-5")
+    return bytes([level])
+
+
 # ---------------------------------------------------------------------------------------------
 # Indications (scale -> client)
 # ---------------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ScaleUser:
+    """One entry of the scale's own user list (Beurer characteristic 0xFFF1)."""
+
+    slot: int
+    initials: str | None
+    birth: tuple[int, int, int] | None
+    height_cm: int
+    female: bool
+    activity: int
+
+
+def parse_user_list_entry(data: bytes) -> ScaleUser | int:
+    """One 0xFFF1 notification: a user, or the closing status (USER_LIST_COMPLETE / _EMPTY)."""
+    data = bytes(data)
+    if len(data) == 1:
+        return data[0]
+    if len(data) < 12:
+        raise ProtocolError(f"user list entry too short: {data.hex()}")
+    raw = data[2:5]
+    initials = None
+    if raw != b"\xff\xff\xff":
+        initials = "".join(chr(c) for c in raw if 32 < c < 127) or None
+    year = struct.unpack_from("<H", data, 5)[0]
+    month, day = data[7], data[8]
+    birth = (year, month, day) if year and month and day else None
+    return ScaleUser(
+        slot=data[1],
+        initials=initials,
+        birth=birth,
+        height_cm=data[9],
+        female=data[10] != 0,
+        activity=data[11],
+    )
 
 
 @dataclass(frozen=True)

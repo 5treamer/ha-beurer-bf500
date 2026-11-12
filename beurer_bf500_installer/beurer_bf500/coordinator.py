@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from datetime import datetime
 import logging
@@ -12,7 +13,7 @@ from typing import Any
 
 from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
 
-from homeassistant.components import bluetooth
+from homeassistant.components import bluetooth, persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_ADDRESS
 from homeassistant.core import HomeAssistant, callback
@@ -27,13 +28,15 @@ from .const import (
     DATA_SUBDIR,
     DOMAIN,
     EVENT_MEASUREMENT,
+    PAIRING_WAIT,
     REGISTER_WAIT,
     SHARE_DIR,
     SUBENTRY_PERSON,
     SYNC_COOLDOWN,
     signal_update,
 )
-from .session import ScaleSession, SessionResult, SlotCredentials
+from .pairing import PairingAgent, PairingUnavailable
+from .session import NotPairedError, ScaleSession, SessionResult, SlotCredentials
 from .store import MeasurementStore, PersonInfo, record_for
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,6 +54,16 @@ def default_data_dir(hass: HomeAssistant) -> str:
     if Path(SHARE_DIR).is_dir():
         return str(Path(SHARE_DIR) / DATA_SUBDIR)
     return hass.config.path(DATA_SUBDIR)
+
+
+ISSUE_PAIRING = "pairing_failed"
+
+
+def bluez_says_paired(device: Any) -> bool:
+    """True when the local Bluetooth stack already holds a bond for this device."""
+    details = getattr(device, "details", None)
+    props = details.get("props") if isinstance(details, dict) else None
+    return bool(props.get("Paired")) if isinstance(props, dict) else False
 
 
 def scale_id_for(address: str) -> str:
@@ -138,6 +151,76 @@ class BF500Coordinator:
             BleakClientWithServiceCache, device, self.entry.title, max_attempts=3
         )
 
+    # -- pairing ------------------------------------------------------------------------------
+
+    @property
+    def _pairing_notification_id(self) -> str:
+        return f"{DOMAIN}_pairing_{self.scale_id}"
+
+    @callback
+    def _show_pairing_code(self, code: str) -> None:
+        persistent_notification.async_create(
+            self.hass,
+            f"Die Waage zeigt einen sechsstelligen Code. Ist es **{code}**, drücke jetzt die "
+            "**SET-Taste an der Waage** (innerhalb von 30 Sekunden). Das ist nur einmal nötig.",
+            title="Beurer BF 500 koppeln",
+            notification_id=self._pairing_notification_id,
+        )
+
+    async def _open(self, stack: AsyncExitStack) -> tuple[Any, ScaleSession]:
+        """Connect and make sure the scale lets us in; pair once if it does not.
+
+        The scale refuses everything on a link that is not bonded. It asks for pairing itself
+        right after connecting, so the pairing agent has to be in place before the connection.
+        """
+        device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
+        if device is not None and not bluez_says_paired(device):
+            try:
+                await stack.enter_async_context(
+                    PairingAgent(self.address, self._show_pairing_code)
+                )
+            except PairingUnavailable as err:
+                # Not BlueZ (a Bluetooth proxy, a test): carry on, pair() below may still work.
+                _LOGGER.debug("No pairing agent: %s", err)
+        client = await self._connect()
+        stack.push_async_callback(self._disconnect, client)
+        session = ScaleSession(client, now=self._scale_clock)
+        if await session.has_access():
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_PAIRING)
+            return client, session
+        _LOGGER.info(
+            "%s is not paired yet. Pairing: press SET on the scale when it shows a code",
+            self.address,
+        )
+        try:
+            try:
+                await asyncio.wait_for(client.pair(), PAIRING_WAIT)
+            except Exception as err:  # noqa: BLE001 - "in progress" when the scale started it
+                _LOGGER.debug("pair() did not finish: %r", err)
+            await session.wait_for_access(PAIRING_WAIT)
+        except NotPairedError:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                ISSUE_PAIRING,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_PAIRING,
+            )
+            raise
+        finally:
+            persistent_notification.async_dismiss(self.hass, self._pairing_notification_id)
+        ir.async_delete_issue(self.hass, DOMAIN, ISSUE_PAIRING)
+        _LOGGER.info("%s is paired", self.address)
+        return client, session
+
+    @staticmethod
+    async def _disconnect(client: Any) -> None:
+        try:
+            await client.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+
     @staticmethod
     def _scale_clock() -> datetime:
         # The scale keeps local time without a zone.
@@ -148,27 +231,28 @@ class BF500Coordinator:
             persons = self.persons
             if not persons:
                 return
-            try:
-                client = await self._connect()
-            except Exception as err:  # noqa: BLE001
-                self.last_error = f"connect: {err}"
-                _LOGGER.debug("Could not connect to %s: %s", self.address, err)
-                self._notify()
-                return
-            try:
-                result = await ScaleSession(client, now=self._scale_clock).fetch(
-                    [SlotCredentials(x.slot, x.pin) for x in persons]
-                )
-            except Exception as err:  # noqa: BLE001
-                self.last_error = f"sync: {err}"
-                _LOGGER.warning("Reading the scale failed: %s", err)
-                self._notify()
-                return
-            finally:
+            async with AsyncExitStack() as stack:
                 try:
-                    await client.disconnect()
-                except Exception:  # noqa: BLE001
-                    pass
+                    _client, session = await self._open(stack)
+                except NotPairedError as err:
+                    self.last_error = f"pairing: {err}"
+                    _LOGGER.warning("Pairing with the scale failed: %s", err)
+                    self._notify()
+                    return
+                except Exception as err:  # noqa: BLE001
+                    self.last_error = f"connect: {err}"
+                    _LOGGER.debug("Could not connect to %s: %r", self.address, err)
+                    self._notify()
+                    return
+                try:
+                    result = await session.fetch(
+                        [SlotCredentials(x.slot, x.pin) for x in persons]
+                    )
+                except Exception as err:  # noqa: BLE001
+                    self.last_error = f"sync: {err}"
+                    _LOGGER.warning("Reading the scale failed: %r", err)
+                    self._notify()
+                    return
             await self._handle(result, persons)
 
     async def _handle(self, result: SessionResult, persons: list[Person]) -> None:
@@ -247,13 +331,6 @@ class BF500Coordinator:
                 bluetooth.BluetoothScanningMode.ACTIVE,
                 REGISTER_WAIT,
             )
-            client = await self._connect()
-            try:
-                return await ScaleSession(client, now=self._scale_clock).register_user(
-                    pin, birth, female, height_cm
-                )
-            finally:
-                try:
-                    await client.disconnect()
-                except Exception:  # noqa: BLE001
-                    pass
+            async with AsyncExitStack() as stack:
+                _client, session = await self._open(stack)
+                return await session.register_user(pin, birth, female, height_cm)

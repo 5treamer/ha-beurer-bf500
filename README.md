@@ -4,10 +4,10 @@ Holt die Messungen der **Beurer BF 500** per Bluetooth direkt auf den Raspberry 
 Home Assistant OS. Die Beurer-App wird dafür nicht mehr gebraucht. Bis zu **8 Personen**, sauber
 getrennt: in der Waage, in Home Assistant und in den Dateien, die OpenGymNutri liest.
 
-> **Stand: 0.1.0, noch nicht an einer echten Waage getestet.** Das Protokoll ist der
-> Bluetooth-Standard für Waagen (Weight Scale, Body Composition, User Data Service), gegen den
-> die Tests laufen. Ob die BF 500 sich in jedem Detail daran hält, zeigt erst der erste echte
-> Abruf. Bei Problemen: Debug-Log einschalten (siehe unten) und das Log mitschicken.
+> **Stand: 0.2.0.** Protokoll, Kopplung und Abruf sind an einer echten BF 500 (Firmware 1.13)
+> von einem Mac aus geprüft, die Bytes stehen in [docs/PROTOCOL.md](docs/PROTOCOL.md). Unter
+> Home Assistant OS ist die Kopplung noch nicht gelaufen. Bei Problemen: Debug-Log einschalten
+> (siehe unten) und das Log mitschicken.
 
 ## So funktioniert es
 
@@ -42,10 +42,30 @@ Repositories nicht zuverlässig einbinden.
 1. Stell dich kurz auf die Waage. Home Assistant zeigt sie unter **Einstellungen → Geräte &
    Dienste** als „Entdeckt" an. Alternativ: **Integration hinzufügen → Beurer BF 500**.
 2. Danach bei der Integration **„Person hinzufügen"**, für jede Person einzeln:
-   - **Platz gibt es schon** (aus der Beurer-App): Name, Nutzerplatz (1–8), 4-stelliger PIN.
-     Den PIN zeigt die Beurer-App unter dem Nutzerprofil bzw. hast du ihn dort vergeben.
-   - **Neuen Platz anlegen** (experimentell, ganz ohne App): Name, neuer PIN, Geburtsdatum,
-     Geschlecht, Größe. Dann stellst du dich auf die Waage, und HA legt den Platz an.
+   - **Platz gibt es schon:** Name, Nutzerplatz (1–8), 4-stelliger PIN. Das geht nur, wenn du
+     den PIN kennst. Die Beurer-App vergibt die PINs ihrer Plätze selbst und zeigt sie nicht
+     an; solche Plätze kann Home Assistant nicht lesen.
+   - **Neuen Platz anlegen** (ohne App): Name, neuer PIN, Geburtsdatum, Geschlecht, Größe.
+     Dann stellst du dich auf die Waage, und HA legt den Platz an. Die Nummer vergibt die
+     Waage selbst (der nächste freie Platz).
+3. **Einmalig koppeln** (siehe unten). Das passiert beim ersten Wiegen von selbst.
+
+### Einmalige Bluetooth-Kopplung (SET-Taste)
+Die BF 500 gibt nichts heraus, solange die Verbindung nicht gekoppelt ist, nicht einmal den
+Akkustand. Beim ersten Verbindungsaufbau läuft deshalb eine Kopplung mit Codevergleich:
+
+1. Stell dich auf die Waage.
+2. Die Waage zeigt einen sechsstelligen Code. Home Assistant zeigt denselben Code als
+   Benachrichtigung („Beurer BF 500 koppeln").
+3. Drücke **innerhalb von 30 Sekunden die SET-Taste an der Waage**.
+
+Danach bleibt die Kopplung bestehen. Ohne den Tastendruck bricht die Kopplung nach 30 Sekunden
+ab, und unter *Reparaturen* erscheint „Kopplung nicht abgeschlossen"; beim nächsten Wiegen
+gibt es einen neuen Versuch.
+
+Die Kopplung braucht einen Bluetooth-Adapter direkt an Home Assistant (eingebauter Chip des Pi
+oder USB-Stick). Über einen ESPHome-Bluetooth-Proxy lässt sich der Code nicht bestätigen. Die
+Kopplung gehört zu genau dem Adapter, mit dem sie gemacht wurde.
 
 Wichtig ist nur, dass du für jeden Platz den richtigen PIN einträgst. Ein falscher PIN liefert
 keine Daten (es gibt dann eine Meldung unter *Reparaturen*), aber niemals die Daten einer
@@ -121,7 +141,14 @@ logger:
   Meter. Abhilfe: ein USB-Bluetooth-Stick am Verlängerungskabel oder ein ESP32 mit ESPHome als
   Bluetooth-Proxy in der Nähe der Waage (aktive Verbindungen müssen erlaubt sein).
 - **„kein Zugriff auf Platz X":** Platz oder PIN stimmt nicht, oder der Platz ist auf der
-  Waage leer.
+  Waage leer. Die BF 500 meldet einen falschen PIN als „operation failed".
+- **„Kopplung nicht abgeschlossen":** Die SET-Taste wurde nicht rechtzeitig gedrückt, oder
+  die Waage hängt an einem Bluetooth-Proxy. Siehe „Einmalige Bluetooth-Kopplung".
+- **Waage zeigt „USE APP":** Sie konnte die Wiegung keinem Nutzerplatz zuordnen. Lege den
+  Platz über „Person hinzufügen → Neuen Platz anlegen" an und wiege dich danach einmal.
+- **Was genau gesendet wurde:** Mit Debug-Logging steht jede Nachricht der Waage als Hex im
+  Log (`RX weight …`, `RX body composition …`, `RX control point …`). PINs stehen nie im Log.
+  Die Bedeutung der Bytes erklärt [docs/PROTOCOL.md](docs/PROTOCOL.md).
 - **Werte kommen verspätet:** Die Waage meldet sich nur kurz nach dem Wiegen. Was HA verpasst,
   bleibt in der Waage gespeichert und kommt beim nächsten Wiegen mit.
 
