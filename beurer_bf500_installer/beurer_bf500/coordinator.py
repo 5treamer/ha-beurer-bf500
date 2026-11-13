@@ -161,9 +161,9 @@ class BF500Coordinator:
     def _show_pairing_code(self, code: str) -> None:
         persistent_notification.async_create(
             self.hass,
-            f"Die Waage zeigt einen sechsstelligen Code. Ist es **{code}**, drücke jetzt die "
-            "**SET-Taste an der Waage** (innerhalb von 30 Sekunden). Das ist nur einmal nötig.",
-            title="Beurer BF 500 koppeln",
+            f"The scale shows a six-digit code. If it is **{code}**, press the **SET button on "
+            "the scale** now (within 30 seconds). This is needed only once.",
+            title="Pair Beurer BF 500",
             notification_id=self._pairing_notification_id,
         )
 
@@ -267,7 +267,7 @@ class BF500Coordinator:
                 continue
             issue_id = f"consent_{person.key}"
             if not slot_result.ok:
-                errors.append(f"{person.name} (Platz {person.slot}): {slot_result.error}")
+                errors.append(f"{person.name} (slot {person.slot}): {slot_result.error}")
                 ir.async_create_issue(
                     self.hass,
                     DOMAIN,

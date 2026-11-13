@@ -1,25 +1,24 @@
-# Datenformat (Version 1)
+# Data format (version 1)
 
-Für alle Programme, die die Waagendaten lesen, vor allem OpenGymNutri.
+For every program that reads the scale data, above all OpenGymNutri.
 
-## Ordner
+## Folders
 
 ```
 <data_dir>/<scale_id>/persons.json
 <data_dir>/<scale_id>/<person_key>.jsonl
 ```
 
-- `data_dir`: Standard `/share/beurer_bf500` (unter HAOS für Add-ons mit `map: [share:ro]`
-  lesbar).
-- `scale_id`: Bluetooth-Adresse der Waage, klein, ohne Doppelpunkte (`aabbccddeeff`).
-- `person_key`: fester Schlüssel einer Person (`[A-Za-z0-9_-]`, max. 64 Zeichen). Er wird nie
-  geändert und nie an eine andere Person weitergegeben.
+- `data_dir`: default `/share/beurer_bf500` (readable on HAOS for add-ons with `map: [share:ro]`).
+- `scale_id`: Bluetooth address of the scale, lower case, without colons (`aabbccddeeff`).
+- `person_key`: fixed key of a person (`[A-Za-z0-9_-]`, at most 64 characters). It never changes
+  and is never handed to another person.
 
-Geschrieben wird nur von der Integration. Leser öffnen die Dateien nur lesend.
+Only the integration writes. Readers open the files read-only.
 
 ## persons.json
 
-Wird bei jedem Start der Integration und bei jeder Änderung der Personen atomar neu geschrieben.
+Rewritten atomically on every start of the integration and on every change of the people.
 
 ```json
 {
@@ -28,56 +27,60 @@ Wird bei jedem Start der Integration und bei jeder Änderung der Personen atomar
   "scaleName": "Beurer BF 500",
   "updated": 1762758000000,
   "persons": [
-    { "key": "01JCXAMPLESAMUEL", "slot": 1, "name": "Samuel", "file": "01JCXAMPLESAMUEL.jsonl" }
+    { "key": "01JCXAMPLEPERSON1", "slot": 1, "name": "Alex", "file": "01JCXAMPLEPERSON1.jsonl" }
   ]
 }
 ```
 
-Fehlt eine Person hier, die früher da war, wurde sie in HA gelöscht. Ihre Datei bleibt als
-Verlauf liegen, bekommt aber nichts mehr dazu. PINs stehen hier **nie** drin.
+A person missing here who used to be listed was deleted in HA. Their file stays as history but
+gets nothing new. PINs are **never** in here.
 
 ## <person_key>.jsonl
 
-Eine Zeile = eine Wiegung als JSON-Objekt. Es wird nur angehängt. Eine abgeschnittene letzte
-Zeile (Stromausfall) überspringen.
+One line = one weighing as a JSON object. Lines are only ever appended. Skip a truncated last
+line (power cut).
 
 ```json
-{"v":1,"id":"3f2a9c0d1e4b5a6c7d8e","person":"01JCXAMPLESAMUEL","slot":1,"at":1762755120000,"timeSource":"scale","receivedAt":1762755400000,"weightKg":82.35,"bodyFat":18.2,"waterPct":55.1,"musclePct":41.5,"bmrKcal":1800,"bmi":24.1,"impedanceOhm":512.3}
+{"v":1,"id":"3f2a9c0d1e4b5a6c7d8e","person":"01JCXAMPLEPERSON1","slot":1,"at":1762755120000,"timeSource":"scale","receivedAt":1762755400000,"weightKg":82.35,"bodyFat":18.2,"waterPct":55.1,"musclePct":41.5,"bmrKcal":1800,"bmi":24.1,"impedanceOhm":512.3}
 ```
 
-| Feld | Typ | Immer da | Bedeutung |
+| Field | Type | Always | Meaning |
 |---|---|---|---|
-| `v` | int | ✓ | Formatversion (1) |
-| `id` | string | ✓ | stabil pro Wiegung. Kommt dieselbe Wiegung noch einmal, hat sie dieselbe id und wird nicht erneut geschrieben |
-| `person` | string | ✓ | `person_key`, gleich dem Dateinamen. Leser sollten das prüfen |
-| `slot` | int | ✓ | Nutzerplatz auf der Waage (1–8), nur zur Info. Zum Zuordnen immer `person` nehmen |
-| `at` | int | ✓ | Zeitpunkt der Messung, ms seit 1970 (UTC) |
-| `timeSource` | string | ✓ | `scale` = Uhr der Waage, `received` = Waage hatte keine Zeit, Zeitpunkt des Abrufs |
-| `receivedAt` | int | ✓ | wann HA die Messung abgeholt hat, ms |
-| `weightKg` | number | ✓ | Gewicht in kg |
-| `bodyFat` | number | | Körperfett % |
-| `waterPct` | number | | Körperwasser % |
-| `musclePct` | number | | Muskelanteil % |
-| `muscleKg`, `fatFreeKg`, `softLeanKg`, `waterKg` | number | | Massen in kg, wenn die Waage sie sendet |
-| `bmrKcal` | number | | Grundumsatz kcal/Tag |
-| `bmi` | number | | BMI laut Waage |
-| `heightM` | number | | Größe in m laut Waage |
-| `impedanceOhm` | number | | Bioimpedanz Ω |
+| `v` | int | ✓ | format version (1) |
+| `id` | string | ✓ | stable per weighing. If the same weighing arrives again it has the same id and is not written again |
+| `person` | string | ✓ | `person_key`, equal to the file name. Readers should check it |
+| `slot` | int | ✓ | user slot on the scale (1–8), for information only. Always use `person` to assign |
+| `at` | int | ✓ | time of the measurement, ms since 1970 (UTC) |
+| `timeSource` | string | ✓ | `scale` = the scale's clock, `received` = the scale had no time, time of the fetch |
+| `receivedAt` | int | ✓ | when HA fetched the measurement, ms |
+| `weightKg` | number | ✓ | weight in kg |
+| `bodyFat` | number | | body fat % |
+| `waterPct` | number | | body water % |
+| `musclePct` | number | | muscle share % |
+| `muscleKg`, `fatFreeKg`, `softLeanKg`, `waterKg` | number | | masses in kg, if the scale sends them |
+| `bmrKcal` | number | | basal metabolic rate kcal/day |
+| `bmi` | number | | BMI according to the scale |
+| `heightM` | number | | height in m according to the scale |
+| `impedanceOhm` | number | | bioimpedance Ω |
 
-Fehlende Werte fehlen als Feld, sie stehen nicht als `null` drin. Unbekannte Felder ignorieren
-(spätere Versionen können welche hinzufügen, ohne `v` zu erhöhen. `v` steigt nur, wenn sich
-die Bedeutung eines bestehenden Felds ändert).
+Missing values are left out, they are not written as `null`. Ignore unknown fields (later
+versions may add some without raising `v`; `v` only rises when the meaning of an existing field
+changes).
 
-`id`, `at`, `weightKg` und `bodyFat` entsprechen dem `Weighing`-Typ in OpenGymNutri
+Note: the scale can store short, implausible weighings (e.g. a few kilograms with all body values
+at `0`, when it is kept awake by touching it with a foot). They are written like any other
+weighing; readers should filter them if needed.
+
+`id`, `at`, `weightKg` and `bodyFat` match the `Weighing` type in OpenGymNutri
 (`opengymnutri/api/devices.js`).
 
-## Empfehlung für OpenGymNutri
+## Recommendation for readers (OpenGymNutri)
 
-- Jedes OpenGymNutri-Profil wird mit genau **einem** `person_key` verbunden. Das macht die
-  Person selbst, angemeldet, in den Einstellungen („Ich bin auf der Waage: Samuel, Platz 1").
-  Ein `person_key` kann nur mit einem Profil verbunden sein.
-- Ein Profil liest ausschließlich die Datei seines `person_key`. Die Server-Schnittstelle gibt
-  nur Wiegungen des angemeldeten Profils heraus. Damit kommt niemand an die Daten anderer,
-  auch nicht über die App.
-- Weil die Waage die Person schon über Platz + PIN eindeutig zuordnet, ist die Rückfrage
-  „Warst du das?" für diese Quelle nicht nötig. Sie bleibt für Wiegungen ohne eindeutige Zuordnung.
+- Every profile is linked to exactly **one** `person_key`. The person does this themselves,
+  signed in ("I am on the scale: Alex, slot 1"). A `person_key` can be linked to only one
+  profile.
+- A profile reads only the file of its `person_key`. The server interface hands out only the
+  weighings of the signed-in profile, so nobody gets at other people's data, not even through
+  the app.
+- Because the scale already assigns the person through slot + PIN, a "Was that you?" prompt is
+  not needed for this source.

@@ -93,40 +93,40 @@ def test_current_time_payload():
 
 
 # ---------------------------------------------------------------------------------------------
-# Bytes captured from a real BF 500 (firmware 1.13) on 2026-11-12
+# Byte layout as sent by a real BF 500 (firmware 1.13); the values are made up
 # ---------------------------------------------------------------------------------------------
 
-REAL_WEIGHT = bytes.fromhex("0e1838ea070b0c0e2a3203cd004e07")
-REAL_BODY = bytes.fromhex("98037200e61cc2011c2fdc234e11")
+REAL_WEIGHT = bytes.fromhex("0e803eea07010f071e00030501d606")
+REAL_BODY = bytes.fromhex("9803c8006b1d9001e02e60228813")
 
 
 def test_real_weight_indication():
     r = p.parse_weight_measurement(REAL_WEIGHT)
-    assert r.weight_kg == 71.8
-    assert r.timestamp == datetime(2026, 11, 12, 14, 42, 50)
+    assert r.weight_kg == 80.0
+    assert r.timestamp == datetime(2026, 1, 15, 7, 30, 0)
     assert r.user_id == 3
-    assert r.bmi == 20.5
-    assert r.height_m == 1.87
+    assert r.bmi == 26.1
+    assert r.height_m == 1.75
 
 
 def test_real_body_composition_indication():
     # The BF 500 sends neither time stamp nor user in the body composition packet.
     r = p.parse_body_composition(REAL_BODY)
     assert r.timestamp is None and r.user_id is None
-    assert r.body_fat_pct == 11.4
-    assert r.bmr_kcal == 1768
-    assert r.muscle_pct == 45.0
-    assert r.soft_lean_kg == 60.3
-    assert r.water_kg == 45.9
-    assert r.impedance_ohm == 443.0
+    assert r.body_fat_pct == 20.0
+    assert r.bmr_kcal == 1800
+    assert r.muscle_pct == 40.0
+    assert r.soft_lean_kg == 60.0
+    assert r.water_kg == 44.0
+    assert r.impedance_ohm == 500.0
 
 
 def test_real_user_list():
-    u = p.parse_user_list_entry(bytes.fromhex("0001ffffffd1070815bb0003"))
-    assert u == p.ScaleUser(slot=1, initials=None, birth=(2001, 8, 21), height_cm=187,
+    u = p.parse_user_list_entry(bytes.fromhex("0001ffffffc607040faf0003"))
+    assert u == p.ScaleUser(slot=1, initials=None, birth=(1990, 4, 15), height_cm=175,
                             female=False, activity=3)
-    u = p.parse_user_list_entry(bytes.fromhex("0002ffffffb2070c1da50103"))
-    assert (u.slot, u.birth, u.height_cm, u.female) == (2, (1970, 12, 29), 165, True)
+    u = p.parse_user_list_entry(bytes.fromhex("0002ffffffc1070603a80103"))
+    assert (u.slot, u.birth, u.height_cm, u.female) == (2, (1985, 6, 3), 168, True)
     assert p.parse_user_list_entry(b"\x01") == p.USER_LIST_COMPLETE
     with pytest.raises(p.ProtocolError):
         p.parse_user_list_entry(b"\x00\x01\x02")

@@ -1,7 +1,7 @@
 #!/bin/sh
-# Kopiert die mitgelieferte Integration nach <config>/custom_components/beurer_bf500.
-# Ersetzt nur genau diesen Ordner, sonst nichts. Der Tausch läuft über einen Nachbarordner, damit
-# nie eine halb kopierte Integration geladen wird.
+# Copies the bundled integration to <config>/custom_components/beurer_bf500.
+# Replaces exactly that folder and nothing else. The swap goes through a sibling folder so that a
+# half-copied integration is never loaded.
 set -eu
 
 SRC="${SRC:-/integration/beurer_bf500}"
@@ -16,11 +16,11 @@ version_of() {
 }
 
 if [ ! -f "$TARGET/configuration.yaml" ]; then
-  echo "FEHLER: $TARGET sieht nicht wie der Home-Assistant-Konfigurationsordner aus (keine configuration.yaml)." >&2
+  echo "ERROR: $TARGET does not look like the Home Assistant configuration folder (no configuration.yaml)." >&2
   exit 1
 fi
 if [ ! -f "$SRC/manifest.json" ]; then
-  echo "FEHLER: Integration fehlt im Add-on ($SRC)." >&2
+  echo "ERROR: the integration is missing from the add-on ($SRC)." >&2
   exit 1
 fi
 
@@ -28,7 +28,7 @@ new_version="$(version_of "$SRC")"
 old_version="$(version_of "$DEST")"
 
 if [ -d "$DEST" ] && diff -r -q -x __pycache__ "$SRC" "$DEST" >/dev/null 2>&1; then
-  echo "Beurer BF 500 $new_version ist bereits installiert. Nichts zu tun."
+  echo "Beurer BF 500 $new_version is already installed. Nothing to do."
   exit 0
 fi
 
@@ -40,8 +40,8 @@ mv "$NEW" "$DEST"
 rm -rf "$OLD"
 
 if [ -n "$old_version" ]; then
-  echo "Beurer BF 500 aktualisiert: $old_version -> $new_version."
+  echo "Beurer BF 500 updated: $old_version -> $new_version."
 else
-  echo "Beurer BF 500 $new_version installiert."
+  echo "Beurer BF 500 $new_version installed."
 fi
-echo "Bitte Home Assistant neu starten (Einstellungen -> System -> Neu starten), damit die Integration geladen wird."
+echo "Please restart Home Assistant (Settings -> System -> Restart) to load the integration."

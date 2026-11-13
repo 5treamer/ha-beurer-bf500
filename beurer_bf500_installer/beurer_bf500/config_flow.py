@@ -272,7 +272,7 @@ class PersonSubentryFlow(ConfigSubentryFlow):
         try:
             self._slot = self._task.result()
         except TimeoutError:
-            self._error = "Die Waage hat sich nicht gemeldet."
+            self._error = "The scale did not respond."
             return self.async_show_progress_done(next_step_id="register_failed")
         except Exception as err:  # noqa: BLE001
             self._error = str(err) or type(err).__name__

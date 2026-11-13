@@ -16,13 +16,13 @@ from custom_components.beurer_bf500.session import NotPairedError
 
 from .fake_client import FakeScale
 
-ADDRESS = "D8:0B:CB:5C:94:DA"
+ADDRESS = "AA:BB:CC:DD:EE:FF"
 
 
 def test_agent_only_answers_for_our_scale():
-    assert device_path_suffix(ADDRESS) == "dev_D8_0B_CB_5C_94_DA"
-    assert is_our_device("/org/bluez/hci0/dev_D8_0B_CB_5C_94_DA", ADDRESS)
-    assert is_our_device("/org/bluez/hci1/dev_D8_0B_CB_5C_94_DA", ADDRESS.lower())
+    assert device_path_suffix(ADDRESS) == "dev_AA_BB_CC_DD_EE_FF"
+    assert is_our_device("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF", ADDRESS)
+    assert is_our_device("/org/bluez/hci1/dev_AA_BB_CC_DD_EE_FF", ADDRESS.lower())
     assert not is_our_device("/org/bluez/hci0/dev_11_22_33_44_55_66", ADDRESS)
 
 
@@ -140,7 +140,7 @@ async def test_agent_registers_as_default_and_only_confirms_our_scale(monkeypatc
         signatures = {m.name: (m.in_signature, m.out_signature) for m in agent.introspect().methods}
         assert signatures["RequestConfirmation"] == ("ou", "")
         assert signatures["RequestPasskey"] == ("o", "u")
-        agent.RequestConfirmation("/org/bluez/hci0/dev_D8_0B_CB_5C_94_DA", 25566)
+        agent.RequestConfirmation("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF", 25566)
         with pytest.raises(dbus_fast.DBusError):
             agent.RequestConfirmation("/org/bluez/hci0/dev_11_22_33_44_55_66", 1)
     assert codes == ["025566"]  # shown with leading zeros, like on the scale
