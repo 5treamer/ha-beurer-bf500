@@ -5,7 +5,7 @@ onto the Raspberry Pi running Home Assistant OS. The Beurer app is no longer nee
 **8 people**, kept strictly apart: on the scale, in Home Assistant and in the files that other
 programs (e.g. OpenGymNutri) read.
 
-> **Status: 0.2.1.** Protocol, pairing and fetching were worked out on a real BF 500
+> **Status: 0.2.2.** Protocol, pairing and fetching were worked out on a real BF 500
 > (firmware 1.13); the bytes are documented in [docs/PROTOCOL.md](docs/PROTOCOL.md). Pairing and
 > fetching have since also worked under Home Assistant OS, see
 > [Pairing problems we ran into](#pairing-problems-we-ran-into). If something goes wrong: turn on
@@ -59,7 +59,9 @@ The first connection therefore runs a pairing with numeric comparison:
    ("Pair Beurer BF 500").
 3. Press the **SET button on the scale within 30 seconds**.
 
-After that the pairing persists and you never have to do this again. Without the button press
+After that the pairing persists and you never have to do this again: Home Assistant's Bluetooth
+stores the keys, marks the scale as trusted, and every later connection (one per weighing — the
+scale is only awake for a few seconds) is encrypted with them, without a code. Without the button press
 the pairing gives up after 30 seconds and *Repairs* shows "Scale: pairing not completed"; the next
 weighing tries again.
 
@@ -89,6 +91,14 @@ These came up when setting the integration up on a real Home Assistant OS instal
   awake by touching it with a foot, it may store a short "weighing" of a few kilograms with all
   body values at 0 under your slot. It shows up in the sensors and the file like any other
   weighing. Ignore it or delete the line from the file.
+- **The code was asked for again and again.** One cause found in the code: up to 0.2.1 the
+  integration connected through a client that, on a services error, "clears its cache" by
+  removing the device from Bluetooth — stored pairing included — so the next weighing asked for
+  the code again. 0.2.2 no longer does that, marks the scale as trusted after pairing and checks that the
+  keys were stored. Pair once more after updating. If the code is still asked for every time,
+  the log says why: `paired for this connection only` (Bluetooth did not store the keys) or
+  `refused the stored pairing` (the scale has forgotten it, e.g. after pairing with the Beurer
+  app or a battery change).
 - **Earlier weighings arrive late, all at once.** Weighings taken before the pairing succeeded
   are kept on the scale and are fetched together right after pairing (all with the same
   receive time, each with its own measurement time).

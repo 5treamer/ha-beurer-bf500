@@ -159,3 +159,108 @@ class PairingAgent:
                 pass
         self._bus = None
         self._manager = None
+
+
+# -- the stored pairing ---------------------------------------------------------------------------
+#
+# Once paired, BlueZ keeps the keys (the "bond") on the host and every later connection is
+# encrypted with them, without a code. These helpers read and tidy that state; they never pair.
+
+DEVICE_IFACE = "org.bluez.Device1"
+
+
+async def _system_bus() -> Any:
+    from dbus_fast import BusType
+    from dbus_fast.aio import MessageBus
+
+    return await MessageBus(bus_type=BusType.SYSTEM).connect()
+
+
+async def _device_paths(bus: Any, address: str) -> dict[str, dict[str, Any]]:
+    """BlueZ device objects of the scale (one per adapter that knows it) with their properties."""
+    from dbus_fast import Message, MessageType
+
+    reply = await bus.call(Message(
+        destination=BLUEZ, path="/", interface="org.freedesktop.DBus.ObjectManager",
+        member="GetManagedObjects",
+    ))
+    if reply is None or reply.message_type != MessageType.METHOD_RETURN:
+        return {}
+    out = {}
+    for path, ifaces in reply.body[0].items():
+        if DEVICE_IFACE in ifaces and is_our_device(path, address):
+            out[path] = {k: getattr(v, "value", v) for k, v in ifaces[DEVICE_IFACE].items()}
+    return out
+
+
+async def bond_state(address: str) -> dict[str, Any] | None:
+    """What BlueZ holds for the scale: {"path", "paired", "bonded", "trusted"}, or None.
+
+    None: BlueZ does not know the device yet, or there is no BlueZ (proxy, test). `bonded` is
+    None on BlueZ versions without the property (before 5.66).
+    """
+    bus = None
+    try:
+        bus = await _system_bus()
+        paths = await _device_paths(bus, address)
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Could not read the BlueZ pairing state: %s", err)
+        return None
+    finally:
+        if bus is not None:
+            bus.disconnect()
+    if not paths:
+        return None
+    path, props = next(iter(sorted(paths.items())))
+    return {
+        "path": path,
+        "paired": bool(props.get("Paired")),
+        "bonded": None if "Bonded" not in props else bool(props.get("Bonded")),
+        "trusted": bool(props.get("Trusted")),
+    }
+
+
+async def trust(address: str) -> bool:
+    """Mark the scale as trusted in BlueZ, so it is kept and reconnects without asking."""
+    from dbus_fast import Message, MessageType, Variant
+
+    bus = None
+    try:
+        bus = await _system_bus()
+        ok = False
+        for path in await _device_paths(bus, address):
+            reply = await bus.call(Message(
+                destination=BLUEZ, path=path, interface="org.freedesktop.DBus.Properties",
+                member="Set", signature="ssv", body=[DEVICE_IFACE, "Trusted", Variant("b", True)],
+            ))
+            ok = ok or (reply is not None and reply.message_type == MessageType.METHOD_RETURN)
+        return ok
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Could not mark the scale as trusted: %s", err)
+        return False
+    finally:
+        if bus is not None:
+            bus.disconnect()
+
+
+async def forget(address: str) -> bool:
+    """Remove the scale from BlueZ (keys included). Only for a pairing the scale no longer has."""
+    from dbus_fast import Message, MessageType
+
+    bus = None
+    try:
+        bus = await _system_bus()
+        ok = False
+        for path in await _device_paths(bus, address):
+            reply = await bus.call(Message(
+                destination=BLUEZ, path=path.rsplit("/", 1)[0], interface="org.bluez.Adapter1",
+                member="RemoveDevice", signature="o", body=[path],
+            ))
+            ok = ok or (reply is not None and reply.message_type == MessageType.METHOD_RETURN)
+        return ok
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Could not remove the stale pairing: %s", err)
+        return False
+    finally:
+        if bus is not None:
+            bus.disconnect()

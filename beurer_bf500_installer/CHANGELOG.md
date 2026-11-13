@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.2
+- The pairing is kept: the integration no longer connects through the client that "clears its
+  cache" on a services error by removing the device from Bluetooth, which also threw away the
+  stored pairing and made the next weighing ask for the code again.
+- After pairing, the scale is marked as trusted in Bluetooth and the integration checks that the
+  keys were stored; if not, it logs a warning.
+- If the scale has forgotten the pairing (Bluetooth still has keys, the scale refuses them), the
+  stale keys are removed and the next weighing pairs again, with a clear log message, instead
+  of failing on every weighing.
+- The pairing agent is in place on every connection, so a pairing that is needed again shows its
+  code.
+- After the update, restart Home Assistant. A pairing made with 0.2.1 or earlier may have to be
+  done once more.
+
 ## 0.2.1
 - Documentation in English, including the pairing problems seen on a real Home Assistant OS
   install (missed SET, scale switching off before the code, extra weighing when kept awake

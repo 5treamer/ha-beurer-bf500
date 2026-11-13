@@ -11,7 +11,8 @@ from pathlib import Path
 import time
 from typing import Any
 
-from bleak_retry_connector import BleakClientWithServiceCache, establish_connection
+import bleak
+from bleak_retry_connector import establish_connection
 
 from homeassistant.components import bluetooth, persistent_notification
 from homeassistant.config_entries import ConfigEntry
@@ -29,13 +30,14 @@ from .const import (
     DOMAIN,
     EVENT_MEASUREMENT,
     PAIRING_WAIT,
+    STORED_PAIRING_WAIT,
     REGISTER_WAIT,
     SHARE_DIR,
     SUBENTRY_PERSON,
     SYNC_COOLDOWN,
     signal_update,
 )
-from .pairing import PairingAgent, PairingUnavailable
+from .pairing import PairingAgent, PairingUnavailable, bond_state, forget, trust
 from .session import NotPairedError, ScaleSession, SessionResult, SlotCredentials
 from .store import MeasurementStore, PersonInfo, record_for
 
@@ -147,8 +149,11 @@ class BF500Coordinator:
         device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
         if device is None:
             raise ConnectionError("scale not in range of a connectable Bluetooth adapter")
+        # The plain client, not BleakClientWithServiceCache: on a services error that one
+        # "clears the cache" by removing the device from BlueZ, which throws the stored pairing
+        # away with it, and the next weighing would ask for the code again.
         return await establish_connection(
-            BleakClientWithServiceCache, device, self.entry.title, max_attempts=3
+            bleak.BleakClient, device, self.entry.title, max_attempts=3
         )
 
     # -- pairing ------------------------------------------------------------------------------
@@ -170,24 +175,48 @@ class BF500Coordinator:
     async def _open(self, stack: AsyncExitStack) -> tuple[Any, ScaleSession]:
         """Connect and make sure the scale lets us in; pair once if it does not.
 
-        The scale refuses everything on a link that is not bonded. It asks for pairing itself
-        right after connecting, so the pairing agent has to be in place before the connection.
+        The scale refuses everything on a link that is not bonded. Once bonded, BlueZ keeps the
+        keys and every later connection is encrypted with them, without a code. The scale asks
+        for security itself right after connecting, so the pairing agent has to be in place
+        before the connection — always, so that a pairing that is needed again (the scale lost
+        it) can still show its code instead of failing.
         """
-        device = bluetooth.async_ble_device_from_address(self.hass, self.address, connectable=True)
-        if device is not None and not bluez_says_paired(device):
-            try:
-                await stack.enter_async_context(
-                    PairingAgent(self.address, self._show_pairing_code)
-                )
-            except PairingUnavailable as err:
-                # Not BlueZ (a Bluetooth proxy, a test): carry on, pair() below may still work.
-                _LOGGER.debug("No pairing agent: %s", err)
+        before = await bond_state(self.address)
+        _LOGGER.debug("BlueZ pairing state before connecting: %s", before)
+        try:
+            await stack.enter_async_context(PairingAgent(self.address, self._show_pairing_code))
+        except PairingUnavailable as err:
+            # Not BlueZ (a Bluetooth proxy, a test): carry on, pair() below may still work.
+            _LOGGER.debug("No pairing agent: %s", err)
         client = await self._connect()
         stack.push_async_callback(self._disconnect, client)
         session = ScaleSession(client, now=self._scale_clock)
         if await session.has_access():
             ir.async_delete_issue(self.hass, DOMAIN, ISSUE_PAIRING)
             return client, session
+
+        if before and before["paired"]:
+            # BlueZ has keys; encryption with them can take a moment.
+            try:
+                await session.wait_for_access(STORED_PAIRING_WAIT)
+                ir.async_delete_issue(self.hass, DOMAIN, ISSUE_PAIRING)
+                return client, session
+            except NotPairedError:
+                pass
+            # The scale no longer accepts the keys BlueZ holds: it has lost the pairing. With the
+            # old keys in place BlueZ never pairs anew, so drop them; the next weighing pairs.
+            _LOGGER.warning(
+                "%s refused the stored pairing (the scale has forgotten it). Removed it from "
+                "Bluetooth; the next weighing pairs again (press SET once)",
+                self.address,
+            )
+            await forget(self.address)
+            ir.async_create_issue(
+                self.hass, DOMAIN, ISSUE_PAIRING, is_fixable=False,
+                severity=ir.IssueSeverity.WARNING, translation_key=ISSUE_PAIRING,
+            )
+            raise NotPairedError("the scale has forgotten the pairing")
+
         _LOGGER.info(
             "%s is not paired yet. Pairing: press SET on the scale when it shows a code",
             self.address,
@@ -211,8 +240,23 @@ class BF500Coordinator:
         finally:
             persistent_notification.async_dismiss(self.hass, self._pairing_notification_id)
         ir.async_delete_issue(self.hass, DOMAIN, ISSUE_PAIRING)
-        _LOGGER.info("%s is paired", self.address)
+        await self._keep_pairing()
         return client, session
+
+    async def _keep_pairing(self) -> None:
+        """After pairing: make sure BlueZ keeps it, so it is the only time a code is needed."""
+        await trust(self.address)
+        state = await bond_state(self.address)
+        if state is None:
+            _LOGGER.info("%s is paired", self.address)
+        elif state["bonded"] is False:
+            _LOGGER.warning(
+                "%s is paired for this connection only: Bluetooth did not store the keys "
+                "(state %s). The next weighing will ask for the code again",
+                self.address, state,
+            )
+        else:
+            _LOGGER.info("%s is paired and the pairing is stored (state %s)", self.address, state)
 
     @staticmethod
     async def _disconnect(client: Any) -> None:
