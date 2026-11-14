@@ -169,7 +169,7 @@ class PersonSensor(_Base):
             identifiers={(DOMAIN, f"{coordinator.scale_id}_{person.key}")},
             name=person.name,
             manufacturer="Beurer",
-            model=f"BF 500 · Platz {person.slot}",
+            model=f"BF 500 · slot {person.slot}",
             via_device=(DOMAIN, coordinator.scale_id),
         )
 

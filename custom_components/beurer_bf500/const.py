@@ -21,6 +21,8 @@ SYNC_COOLDOWN = 60.0
 REGISTER_WAIT = 120.0
 # First connection only: how long to wait for someone to press SET on the scale.
 PAIRING_WAIT = 60.0
+# Later connections: how long encryption with the stored keys may take before access is given.
+STORED_PAIRING_WAIT = 10.0
 
 EVENT_MEASUREMENT = f"{DOMAIN}_measurement"
 

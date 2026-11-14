@@ -16,13 +16,13 @@ from custom_components.beurer_bf500.session import NotPairedError
 
 from .fake_client import FakeScale
 
-ADDRESS = "D8:0B:CB:5C:94:DA"
+ADDRESS = "AA:BB:CC:DD:EE:FF"
 
 
 def test_agent_only_answers_for_our_scale():
-    assert device_path_suffix(ADDRESS) == "dev_D8_0B_CB_5C_94_DA"
-    assert is_our_device("/org/bluez/hci0/dev_D8_0B_CB_5C_94_DA", ADDRESS)
-    assert is_our_device("/org/bluez/hci1/dev_D8_0B_CB_5C_94_DA", ADDRESS.lower())
+    assert device_path_suffix(ADDRESS) == "dev_AA_BB_CC_DD_EE_FF"
+    assert is_our_device("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF", ADDRESS)
+    assert is_our_device("/org/bluez/hci1/dev_AA_BB_CC_DD_EE_FF", ADDRESS.lower())
     assert not is_our_device("/org/bluez/hci0/dev_11_22_33_44_55_66", ADDRESS)
 
 
@@ -61,15 +61,37 @@ async def coordinator(hass, tmp_path):
     return BF500Coordinator(hass, entry)
 
 
-async def _open(coordinator, scale):
+async def _open(coordinator, scale, state=None, calls=None):
+    """Open with BlueZ reporting `state` for the scale; records trust/forget in `calls`."""
+    calls = [] if calls is None else calls
+
+    async def bond_state(address):
+        calls.append("state")
+        return state
+
+    async def trust(address):
+        calls.append("trust")
+        return True
+
+    async def forget(address):
+        calls.append("forget")
+        return True
+
+    C = "custom_components.beurer_bf500.coordinator."
     with (
-        patch("custom_components.beurer_bf500.coordinator.bluetooth.async_ble_device_from_address",
-              return_value=object()),
-        patch("custom_components.beurer_bf500.coordinator.establish_connection",
-              return_value=scale),
+        patch(C + "bluetooth.async_ble_device_from_address", return_value=object()),
+        patch(C + "establish_connection", return_value=scale) as connect,
+        patch(C + "bond_state", bond_state),
+        patch(C + "trust", trust),
+        patch(C + "forget", forget),
     ):
         async with AsyncExitStack() as stack:
-            return await coordinator._open(stack)
+            result = await coordinator._open(stack)
+        # never BleakClientWithServiceCache: its cache clearing removes the device from
+        # BlueZ, stored pairing included
+        import bleak
+        assert connect.call_args.args[0] is bleak.BleakClient
+        return result
 
 
 async def test_bonded_scale_needs_no_pairing(hass, coordinator):
@@ -81,8 +103,13 @@ async def test_bonded_scale_needs_no_pairing(hass, coordinator):
 async def test_unpaired_scale_is_paired_once_set_is_pressed(hass, coordinator, monkeypatch):
     monkeypatch.setattr(session_mod, "ACCESS_RETRY", 0.01)
     scale = PairableScale(refused_reads=3)  # refused until SET was pressed
-    await _open(coordinator, scale)
+    calls = []
+    await _open(coordinator, scale, state=None, calls=calls)
     assert scale.pair_calls == 1
+    assert "trust" in calls and "forget" not in calls  # kept as a trusted, stored pairing
+    evs = {e["ev"]: e for e in coordinator.diag.recent()}
+    assert evs["access"]["result"] == "not_paired" and evs["pairing"]["ok"] is True
+    assert evs["bond_after_pairing"]["known"] is False
     assert ir.async_get(hass).async_get_issue(DOMAIN, "pairing_failed") is None
 
 
@@ -94,6 +121,53 @@ async def test_pairing_that_never_completes_raises_and_tells_the_user(hass, coor
         await _open(coordinator, scale)
     assert scale.disconnected
     assert ir.async_get(hass).async_get_issue(DOMAIN, "pairing_failed") is not None
+
+
+PAIRED = {"path": "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF", "paired": True, "bonded": True,
+          "trusted": True}
+
+
+async def test_stored_pairing_needs_no_code_even_if_encryption_takes_a_moment(hass, coordinator,
+                                                                           monkeypatch):
+    monkeypatch.setattr(session_mod, "ACCESS_RETRY", 0.01)
+    scale = PairableScale(refused_reads=3)  # the first reads come before encryption is up
+    calls = []
+    await _open(coordinator, scale, state=PAIRED, calls=calls)
+    assert scale.pair_calls == 0 and "forget" not in calls
+
+
+async def test_pairing_the_scale_forgot_is_removed_so_the_next_weighing_pairs(hass, coordinator,
+                                                                            monkeypatch):
+    monkeypatch.setattr(session_mod, "ACCESS_RETRY", 0.01)
+    monkeypatch.setattr("custom_components.beurer_bf500.coordinator.STORED_PAIRING_WAIT", 0.05)
+    scale = PairableScale(refused_reads=10_000)
+    calls = []
+    with pytest.raises(NotPairedError):
+        await _open(coordinator, scale, state=PAIRED, calls=calls)
+    assert "forget" in calls and scale.pair_calls == 0
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "pairing_failed") is not None
+
+
+async def test_warns_when_bluetooth_did_not_store_the_pairing(hass, coordinator, monkeypatch,
+                                                              caplog):
+    monkeypatch.setattr(session_mod, "ACCESS_RETRY", 0.01)
+    states = iter([None, {**PAIRED, "bonded": False}])
+
+    async def bond_state(address):
+        return next(states)
+
+    async def noop(address):
+        return True
+
+    C = "custom_components.beurer_bf500.coordinator."
+    with (
+        patch(C + "bluetooth.async_ble_device_from_address", return_value=object()),
+        patch(C + "establish_connection", return_value=PairableScale(refused_reads=2)),
+        patch(C + "bond_state", bond_state), patch(C + "trust", noop), patch(C + "forget", noop),
+    ):
+        async with AsyncExitStack() as stack:
+            await coordinator._open(stack)
+    assert "did not store the keys" in caplog.text
 
 
 async def test_agent_registers_as_default_and_only_confirms_our_scale(monkeypatch):
@@ -140,8 +214,51 @@ async def test_agent_registers_as_default_and_only_confirms_our_scale(monkeypatc
         signatures = {m.name: (m.in_signature, m.out_signature) for m in agent.introspect().methods}
         assert signatures["RequestConfirmation"] == ("ou", "")
         assert signatures["RequestPasskey"] == ("o", "u")
-        agent.RequestConfirmation("/org/bluez/hci0/dev_D8_0B_CB_5C_94_DA", 25566)
+        agent.RequestConfirmation("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF", 25566)
         with pytest.raises(dbus_fast.DBusError):
             agent.RequestConfirmation("/org/bluez/hci0/dev_11_22_33_44_55_66", 1)
     assert codes == ["025566"]  # shown with leading zeros, like on the scale
     assert calls == [("register", "KeyboardDisplay"), ("default",), ("unregister",), ("disconnect",)]
+
+
+async def test_bond_helpers_read_trust_and_forget_only_our_scale(monkeypatch):
+    dbus_fast = pytest.importorskip("dbus_fast")
+    from dbus_fast import MessageType, Variant
+
+    from custom_components.beurer_bf500 import pairing
+
+    ours = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF"
+    objects = {
+        ours: {"org.bluez.Device1": {"Paired": Variant("b", True), "Bonded": Variant("b", True),
+                                     "Trusted": Variant("b", False)}},
+        "/org/bluez/hci0/dev_11_22_33_44_55_66": {"org.bluez.Device1": {"Paired": Variant("b", True)}},
+        "/org/bluez/hci0": {"org.bluez.Adapter1": {}},
+    }
+    sent = []
+
+    class Reply:
+        message_type = MessageType.METHOD_RETURN
+
+        def __init__(self, body):
+            self.body = body
+
+    class Bus:
+        async def call(self, msg):
+            sent.append((msg.path, msg.member, list(msg.body)))
+            return Reply([objects] if msg.member == "GetManagedObjects" else [])
+
+        def disconnect(self):
+            pass
+
+    async def bus():
+        return Bus()
+
+    monkeypatch.setattr(pairing, "_system_bus", bus)
+    assert await pairing.bond_state("aa:bb:cc:dd:ee:ff") == {
+        "path": ours, "paired": True, "bonded": True, "trusted": False}
+    assert await pairing.trust("AA:BB:CC:DD:EE:FF")
+    assert await pairing.forget("AA:BB:CC:DD:EE:FF")
+    acts = [(path, member) for path, member, _ in sent if member != "GetManagedObjects"]
+    assert acts == [(ours, "Set"), ("/org/bluez/hci0", "RemoveDevice")]
+    assert sent[-1][2] == [ours]
+    assert await pairing.bond_state("01:02:03:04:05:06") is None

@@ -119,20 +119,20 @@ async def test_register_user_refused():
 
 
 # ---------------------------------------------------------------------------------------------
-# Behaviour seen on a real BF 500 (2026-11-12)
+# Behaviour seen on a real BF 500 (byte layout real, values made up)
 # ---------------------------------------------------------------------------------------------
 
-REAL_WEIGHT = bytes.fromhex("0e1838ea070b0c0e2a3203cd004e07")
-REAL_BODY = bytes.fromhex("98037200e61cc2011c2fdc234e11")
+REAL_WEIGHT = bytes.fromhex("0e803eea07010f071e00030501d606")
+REAL_BODY = bytes.fromhex("9803c8006b1d9001e02e60228813")
 
 
 async def test_real_weighing_pairs_weight_with_untimed_body():
     scale = FakeScale({3: (1234, [(W, REAL_WEIGHT), (B, REAL_BODY)])})
     res = await ScaleSession(scale).fetch([SlotCredentials(3, 1234)], **FAST)
     (m,) = res.slots[3].measurements
-    assert m.weight_kg == 71.8 and m.timestamp == datetime(2026, 11, 12, 14, 42, 50)
-    assert m.body_fat_pct == 11.4 and m.water_pct == 63.9 and m.muscle_pct == 45.0
-    assert m.body.bmr_kcal == 1768 and m.body.impedance_ohm == 443.0
+    assert m.weight_kg == 80.0 and m.timestamp == datetime(2026, 1, 15, 7, 30, 0)
+    assert m.body_fat_pct == 20.0 and m.water_pct == 55.0 and m.muscle_pct == 40.0
+    assert m.body.bmr_kcal == 1800 and m.body.impedance_ohm == 500.0
 
 
 def test_merge_untimed_bodies_in_arrival_order():
@@ -144,7 +144,7 @@ def test_merge_untimed_bodies_in_arrival_order():
 
 async def test_reads_user_list():
     scale = FakeScale({3: (1234, [(W, REAL_WEIGHT)])})
-    scale.user_list = [bytes.fromhex("0001ffffffd1070815bb0003")]
+    scale.user_list = [bytes.fromhex("0001ffffffc607040faf0003")]
     res = await ScaleSession(scale).fetch([SlotCredentials(3, 1234)], **FAST)
     assert [u.slot for u in res.users] == [1]
 
@@ -162,7 +162,7 @@ async def test_weighing_in_progress_is_waited_for():
     scale.live = [(W, REAL_WEIGHT), (B, REAL_BODY)]
     res = await ScaleSession(scale).fetch([SlotCredentials(3, 1234)], **LIVE)
     (m,) = res.slots[3].measurements
-    assert m.weight_kg == 71.8 and m.body_fat_pct == 11.4
+    assert m.weight_kg == 80.0 and m.body_fat_pct == 20.0
     assert (p.CHAR_BEURER_TAKE_MEASUREMENT, b"\x00") in scale.writes
 
 
@@ -206,11 +206,11 @@ async def test_the_pin_is_never_logged(caplog):
     scale = FakeScale({3: (7391, [(W, REAL_WEIGHT)])})
     await ScaleSession(scale).fetch([SlotCredentials(3, 7391)], **FAST)
     assert "7391" not in caplog.text and "df1c" not in caplog.text.lower()
-    assert "RX weight 0e1838" in caplog.text
+    assert "RX weight 0e803e" in caplog.text
 
 
 async def test_register_user_writes_activity():
     scale = FakeScale({})
     scale.free_slot = 3
-    await ScaleSession(scale).register_user(5678, (2001, 8, 21), False, 187, activity=3)
+    await ScaleSession(scale).register_user(5678, (1990, 4, 15), False, 175, activity=3)
     assert dict(scale.writes)[p.CHAR_BEURER_ACTIVITY] == b"\x03"

@@ -2,6 +2,7 @@
 
 from datetime import datetime
 import json
+from pathlib import Path
 import time
 from unittest.mock import patch
 
@@ -78,7 +79,7 @@ def _entry(tmp_path, persons=()):
 
 
 async def test_add_person_subentry(hass: HomeAssistant, tmp_path):
-    entry = _entry(tmp_path, [_person(1, "Samuel", "1234", "SAMUEL01")])
+    entry = _entry(tmp_path, [_person(1, "Max", "1234", "MAX01")])
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -91,9 +92,9 @@ async def test_add_person_subentry(hass: HomeAssistant, tmp_path):
         result["flow_id"], {"next_step_id": "existing"}
     )
     assert result["step_id"] == "existing"
-    # slot 1 is taken by Samuel, so it is not even offered; the name is taken too
+    # slot 1 is taken by Max, so it is not even offered; the name is taken too
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"name": "samuel", "slot": "2", "pin": "12a4"}
+        result["flow_id"], {"name": "max", "slot": "2", "pin": "12a4"}
     )
     assert result["errors"] == {"name": "name_taken", "pin": "invalid_pin"}
     result = await hass.config_entries.subentries.async_configure(
@@ -104,13 +105,13 @@ async def test_add_person_subentry(hass: HomeAssistant, tmp_path):
     subs = {s.title: s for s in entry.subentries.values()}
     assert subs["Anna"].data == {"slot": 2, "pin": "0042"}
     # reload picked Anna up
-    assert [x.name for x in entry.runtime_data.persons] == ["Samuel", "Anna"]
+    assert [x.name for x in entry.runtime_data.persons] == ["Max", "Anna"]
 
 
 async def test_sync_end_to_end_keeps_people_apart(hass: HomeAssistant, tmp_path):
-    entry = _entry(tmp_path, [_person(1, "Samuel", "1234", "SAMUEL01"),
+    entry = _entry(tmp_path, [_person(1, "Max", "1234", "MAX01"),
                               _person(2, "Anna", "0042", "ANNA0002"),
-                              _person(3, "Gast", "9999", "GAST0003")])
+                              _person(3, "Guest", "9999", "GUEST0003")])
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -144,23 +145,23 @@ async def test_sync_end_to_end_keeps_people_apart(hass: HomeAssistant, tmp_path)
         eid = reg.async_get_entity_id("sensor", DOMAIN, f"aabbccddeeff_{person_key}_{key}")
         return hass.states.get(eid).state
 
-    assert float(state("SAMUEL01", "weight")) == 82.0
-    assert float(state("SAMUEL01", "body_fat")) == 18.0
+    assert float(state("MAX01", "weight")) == 82.0
+    assert float(state("MAX01", "body_fat")) == 18.0
     assert float(state("ANNA0002", "weight")) == 61.5
     assert state("ANNA0002", "body_fat") == "unknown"
-    assert state("GAST0003", "weight") == "unknown"
+    assert state("GUEST0003", "weight") == "unknown"
 
     folder = tmp_path / "aabbccddeeff"
-    samuel = [json.loads(x) for x in (folder / "SAMUEL01.jsonl").read_text().splitlines()]
+    max_rows = [json.loads(x) for x in (folder / "MAX01.jsonl").read_text().splitlines()]
     anna = [json.loads(x) for x in (folder / "ANNA0002.jsonl").read_text().splitlines()]
-    assert [r["weightKg"] for r in samuel] == [82.0] and samuel[0]["waterPct"] == 55.0
+    assert [r["weightKg"] for r in max_rows] == [82.0] and max_rows[0]["waterPct"] == 55.0
     assert [r["weightKg"] for r in anna] == [61.5]
-    assert not (folder / "GAST0003.jsonl").exists()
+    assert not (folder / "GUEST0003.jsonl").exists()
     persons = json.loads((folder / "persons.json").read_text())
-    assert [(x["slot"], x["name"]) for x in persons["persons"]] == [(1, "Samuel"), (2, "Anna"), (3, "Gast")]
+    assert [(x["slot"], x["name"]) for x in persons["persons"]] == [(1, "Max"), (2, "Anna"), (3, "Guest")]
 
-    assert ir.async_get(hass).async_get_issue(DOMAIN, "consent_GAST0003") is not None
-    assert sorted(e["person"] for e in events) == ["Anna", "Samuel"]
+    assert ir.async_get(hass).async_get_issue(DOMAIN, "consent_GUEST0003") is not None
+    assert sorted(e["person"] for e in events) == ["Anna", "Max"]
 
     # A second sync where the scale re-sends the same weighing adds nothing.
     with (
@@ -171,16 +172,37 @@ async def test_sync_end_to_end_keeps_people_apart(hass: HomeAssistant, tmp_path)
         patch("custom_components.beurer_bf500.session.IDLE_AFTER_CONSENT", 0.05),
     ):
         await coordinator.async_sync()
-    assert len((folder / "SAMUEL01.jsonl").read_text().splitlines()) == 1
+    assert len((folder / "MAX01.jsonl").read_text().splitlines()) == 1
+
+    # The troubleshooting record: each sync from start to end, per slot, no names or PINs.
+    events = coordinator.diag.recent()
+    first = [e["ev"] for e in events if e["run"] == 1]
+    assert first[0] == "sync_start" and first[-1] == "sync_end"
+    assert {"bond_before", "agent", "connect", "access", "fetch", "slot", "stored"} <= set(first)
+    slots = {e["slot"]: e for e in events if e["ev"] == "slot" and e["run"] == 1}
+    assert slots[1]["ok"] and slots[1]["measurements"] == 1 and not slots[3]["ok"]
+    diag_file = Path(hass.config.path("beurer_bf500")) / "diagnostics-aabbccddeeff.jsonl"
+    text = diag_file.read_text()
+    assert "sync_end" in text
+    for secret in ("Max", "Anna", "1234", "0042", "9999", "82.0"):
+        assert secret not in text
+
+    from custom_components.beurer_bf500.diagnostics import async_get_config_entry_diagnostics
+    dump = await async_get_config_entry_diagnostics(hass, entry)
+    flat = json.dumps(dump, default=str)
+    assert dump["entry"]["data"]["address"] == "**REDACTED**"
+    assert dump["persons"][0]["slot"] == 1 and dump["recent_events"]
+    for secret in ("AA:BB:CC:DD:EE:FF", "Max", "Anna", "1234", "0042"):
+        assert secret not in flat
 
     # After a restart the sensors show the last stored values again.
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert float(state("SAMUEL01", "weight")) == 82.0
+    assert float(state("MAX01", "weight")) == 82.0
 
 
 async def test_register_new_slot_on_scale(hass: HomeAssistant, tmp_path):
-    entry = _entry(tmp_path, [_person(1, "Samuel", "1234", "SAMUEL01")])
+    entry = _entry(tmp_path, [_person(1, "Max", "1234", "MAX01")])
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -212,13 +234,13 @@ async def test_register_new_slot_on_scale(hass: HomeAssistant, tmp_path):
 
 
 async def test_register_slot_conflict_is_refused(hass: HomeAssistant, tmp_path):
-    entry = _entry(tmp_path, [_person(1, "Samuel", "1234", "SAMUEL01")])
+    entry = _entry(tmp_path, [_person(1, "Max", "1234", "MAX01")])
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
 
     async def fake_register(*_):
-        return 1  # the scale says "slot 1" although Samuel is on it in HA
+        return 1  # the scale says "slot 1" although Max is on it in HA
 
     with patch.object(entry.runtime_data, "async_register_user", side_effect=fake_register):
         result = await hass.config_entries.subentries.async_init(
@@ -239,14 +261,14 @@ async def test_register_slot_conflict_is_refused(hass: HomeAssistant, tmp_path):
 
 
 async def test_reconfigure_keeps_slot(hass: HomeAssistant, tmp_path):
-    entry = _entry(tmp_path, [_person(1, "Samuel", "1234", "SAMUEL01")])
+    entry = _entry(tmp_path, [_person(1, "Max", "1234", "MAX01")])
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    result = await entry.start_subentry_reconfigure_flow(hass, "SAMUEL01")
+    result = await entry.start_subentry_reconfigure_flow(hass, "MAX01")
     result = await hass.config_entries.subentries.async_configure(
-        result["flow_id"], {"name": "Sam", "pin": "4321"}
+        result["flow_id"], {"name": "Lex", "pin": "4321"}
     )
     assert result["type"] is FlowResultType.ABORT and result["reason"] == "reconfigure_successful"
-    assert entry.subentries["SAMUEL01"].data == {"slot": 1, "pin": "4321"}
-    assert entry.subentries["SAMUEL01"].title == "Sam"
+    assert entry.subentries["MAX01"].data == {"slot": 1, "pin": "4321"}
+    assert entry.subentries["MAX01"].title == "Lex"

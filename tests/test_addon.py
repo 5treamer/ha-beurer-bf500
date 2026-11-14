@@ -64,18 +64,19 @@ def test_fresh_install_update_and_noop(tmp_path):
 
     r = _run(SRC, cfg)
     assert r.returncode == 0, r.stderr
-    assert "installiert" in r.stdout
+    assert "installed" in r.stdout
     assert _files(dest) == _files(SRC)
 
     r = _run(SRC, cfg)
-    assert r.returncode == 0 and "Nichts zu tun" in r.stdout
+    assert r.returncode == 0 and "Nothing to do" in r.stdout
 
     # An older version with a file that no longer exists gets replaced entirely.
     (dest / "manifest.json").write_text('{"version": "0.0.9"}')
     (dest / "stale.py").write_text("old")
     r = _run(SRC, cfg)
     assert r.returncode == 0, r.stderr
-    assert "0.0.9 -> 0.2.0" in r.stdout
+    version = json.loads((SRC / "manifest.json").read_text())["version"]
+    assert f"0.0.9 -> {version}" in r.stdout
     assert not (dest / "stale.py").exists()
     assert _files(dest) == _files(SRC)
 

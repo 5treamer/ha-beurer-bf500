@@ -1,121 +1,125 @@
-# Protokoll der Beurer BF 500 (an echter Waage belegt)
+# Beurer BF 500 protocol (verified on a real scale)
 
-Stand 2026-11-12, Waage mit Firmware 1.13 / Hardware 1.1, ausgelesen von einem Mac mit
-`bleak`. Alles hier ist beobachtet, nicht angenommen. Offene Punkte stehen am Ende.
+Worked out on a scale with firmware 1.13 / hardware 1.1, read with `bleak`. Everything here was
+observed, not assumed. The byte layouts are real; all example values (address, dates, body
+values) are made up. Open questions are listed at the end.
 
-## Erreichbarkeit
-- Die Waage wirbt als `BF500`, sobald sie aufwacht (Antippen oder Draufstellen), und bewirbt
-  den Service Weight Scale `0x181D`. Herstellerdaten: Company `0x0611`, Bytes `0200`.
-- Öffentliche Adresse (bei dieser Waage `D8:0B:CB:5C:94:DA`).
+## Reachability
+- The scale advertises as `BF500` as soon as it wakes up (tapping or stepping on it) and
+  advertises the Weight Scale service `0x181D`. Manufacturer data: company `0x0611`, bytes `0200`.
+- Public address (example: `AA:BB:CC:DD:EE:FF`).
 
-## Kopplung (der Grund, warum Version 0.1.0 nichts lesen konnte)
-- Ohne gekoppelte, verschlüsselte Verbindung beantwortet die Waage **jeden** Zugriff mit
-  `Insufficient Authentication`: Lesen (auch Akku und Hersteller), Schreiben, Abonnieren.
-- Direkt nach dem Verbinden schickt die Waage selbst einen Security Request mit
-  MITM-Schutz. Gekoppelt wird per LE Secure Connections **Numeric Comparison**: Beide Seiten
-  zeigen denselben sechsstelligen Code, beide müssen zustimmen.
-- Auf der Waage ist die Zustimmung die **SET-Taste**. Ohne sie antwortet die Waage nicht
-  mehr, und die Gegenseite bricht nach 30 s mit SMP-Timeout ab. Drei Versuche ohne SET
-  scheiterten genau so, der Versuch mit SET gelang sofort.
-- Nach der Kopplung dauert der Verbindungsaufbau unter 1 s bis 10 s (vorher 40 s, das war
-  das Pairing-Timeout), und spätere Verbindungen brauchen keine Bestätigung mehr.
-- Folge für Linux/BlueZ: Numeric Comparison gibt es nur mit einem Pairing-Agenten, der
-  Anzeige und Ja/Nein meldet. `pairing.py` registriert dafür kurzzeitig einen Agenten
-  (`KeyboardDisplay`) als Standard-Agent.
+## Pairing (the reason version 0.1.0 could not read anything)
+- Without a paired, encrypted connection the scale answers **every** access with
+  `Insufficient Authentication`: reads (even battery and manufacturer), writes, subscriptions.
+- Right after connecting, the scale itself sends a Security Request with MITM protection.
+  Pairing uses LE Secure Connections **Numeric Comparison**: both sides show the same six-digit
+  code, both have to agree.
+- On the scale, agreeing is the **SET button**. Without it the scale stops answering and the
+  other side gives up after 30 s with an SMP timeout. Three attempts without SET failed exactly
+  like that; the attempt with SET succeeded immediately.
+- After pairing, connecting takes under 1 s to 10 s (before: 40 s, which was the pairing
+  timeout), and later connections need no confirmation.
+- Consequence for Linux/BlueZ: Numeric Comparison is only offered with a pairing agent that
+  reports a display and yes/no. `pairing.py` briefly registers such an agent
+  (`KeyboardDisplay`) as the default agent.
+- Seen under Home Assistant OS: if the scale switches itself off after showing the result before
+  the code appears, it drops the connection (`scale disconnected while pairing`). Staying on the
+  scale until the code shows avoids this.
 
 ## GATT
-| Service | Characteristic | Eigenschaften | Bedeutung |
+| Service | Characteristic | Properties | Meaning |
 |---|---|---|---|
-| `0x180F` Battery | `0x2A19` | read | Akku in % |
-| `0x1805` Current Time | `0x2A2B` | read, write, notify | Uhr der Waage (Ortszeit) |
+| `0x180F` Battery | `0x2A19` | read | battery in % |
+| `0x1805` Current Time | `0x2A2B` | read, write, notify | the scale's clock (local time) |
 | `0x180A` Device Information | `0x2A29`, `0x2A24`, `0x2A26`, `0x2A27`, `0x2A28` | read | `Beurer`, `BF500`, `1.13`, `1.1`, `1.0` |
-| `0x181D` Weight Scale | `0x2A9E` | read | Feature `9f000000` |
-| | `0x2A9D` | indicate | Gewichtsmessung |
-| `0x181B` Body Composition | `0x2A9B` | read | Feature `cf010000` |
-| | `0x2A9C` | indicate | Körperwerte |
-| `0x181C` User Data | `0x2A85`, `0x2A8C`, `0x2A8E` | read, write | Geburtsdatum, Geschlecht, Größe des angemeldeten Nutzers |
+| `0x181D` Weight Scale | `0x2A9E` | read | feature `9f000000` |
+| | `0x2A9D` | indicate | weight measurement |
+| `0x181B` Body Composition | `0x2A9B` | read | feature `cf010000` |
+| | `0x2A9C` | indicate | body composition |
+| `0x181C` User Data | `0x2A85`, `0x2A8C`, `0x2A8E` | read, write | date of birth, sex, height of the logged-in user |
 | | `0x2A99` | read, write, notify | Database Change Increment |
-| | `0x2A9A` | read | angemeldeter Platz, `ff` = keiner |
+| | `0x2A9A` | read | logged-in slot, `ff` = none |
 | | `0x2A9F` | write, indicate | User Control Point |
-| `0xFFFF` Beurer | `0xFFF1` | write, notify | Nutzerliste |
-| | `0xFFF2` | read, write | Aktivitätsgrad 1–5 des angemeldeten Nutzers |
-| | `0xFFF4` | write, notify | Messung anfordern / `01` = Messung fertig |
-| | `0xFFF0`, `0xFFF3`, `0xFFF5`, `0xFFF7` | | unbekannt |
-| `00010203-…-1912` | | | Firmware-Update (Telink OTA). **Nicht anfassen.** |
+| `0xFFFF` Beurer | `0xFFF1` | write, notify | user list |
+| | `0xFFF2` | read, write | activity level 1–5 of the logged-in user |
+| | `0xFFF4` | write, notify | request a measurement / `01` = measurement done |
+| | `0xFFF0`, `0xFFF3`, `0xFFF5`, `0xFFF7` | | unknown |
+| `00010203-…-1912` | | | firmware update (Telink OTA). **Do not touch.** |
 
 ## User Control Point `0x2A9F`
-| Senden | Antwort | Bedeutung |
+| Send | Answer | Meaning |
 |---|---|---|
-| `01` + PIN (uint16 LE) | `20 01 01 <Platz>` | neuen Platz anlegen; die Waage vergibt die Nummer |
-| `02` + Platz + PIN (uint16 LE) | `20 02 01` | Consent angenommen |
-| | `20 02 04` | Consent abgelehnt (falscher PIN; laut openScale) |
-| `04` (alle Nutzer listen) | keine | wird nicht unterstützt, es kommt gar keine Antwort |
+| `01` + PIN (uint16 LE) | `20 01 01 <slot>` | create a new slot; the scale picks the number |
+| `02` + slot + PIN (uint16 LE) | `20 02 01` | consent accepted |
+| | `20 02 04` | consent refused (wrong PIN; according to openScale) |
+| `04` (list all users) | none | not supported, no answer at all |
 
-Der PIN eines Platzes, den die Beurer-App angelegt hat, ist nicht auslesbar.
+The PIN of a slot created by the Beurer app cannot be read.
 
-## Nutzerliste `0xFFF1`
-`00` schreiben, dann kommt je Nutzer eine Notification und zum Schluss `01`
-(`02` = keine Nutzer). Dafür ist kein Consent nötig.
+## User list `0xFFF1`
+Write `00`, then one notification per user arrives and finally `01` (`02` = no users). No
+consent is needed for this.
 
 ```
-00 01 ffffff d107 08 15 bb 00 03
-   |  |      |    |  |  |  |  Aktivität 3
-   |  |      |    |  |  |  Geschlecht 0 = männlich, 1 = weiblich
-   |  |      |    |  |  Größe 187 cm
-   |  |      |    Monat 8, Tag 21
-   |  |      Jahr 2001 (uint16 LE)
-   |  Initialen, ffffff = keine
-   Platz 1
+00 01 ffffff c607 04 0f af 00 03
+   |  |      |    |  |  |  |  activity 3
+   |  |      |    |  |  |  sex 0 = male, 1 = female
+   |  |      |    |  |  height 175 cm
+   |  |      |    month 4, day 15
+   |  |      year 1990 (uint16 LE)
+   |  initials, ffffff = none
+   slot 1
 ```
 
-## Messungen
-Gewicht `0x2A9D`, Beispiel `0e 1838 ea070b0c0e2a32 03 cd00 4e07`:
+## Measurements
+Weight `0x2A9D`, example `0e 803e ea07010f071e00 03 0501 d606`:
 
-| Bytes | Wert |
+| Bytes | Value |
 |---|---|
-| `0e` | Flags: SI-Einheiten, Zeitstempel, Nutzer, BMI + Größe |
-| `1838` | 14360 × 0,005 kg = 71,8 kg |
-| `ea07 0b 0c 0e 2a 32` | 2026-11-12 14:42:50 (Ortszeit der Waage) |
-| `03` | Platz 3 |
-| `cd00` | BMI 20,5 |
-| `4e07` | Größe 1,870 m |
+| `0e` | flags: SI units, time stamp, user, BMI + height |
+| `803e` | 16000 × 0.005 kg = 80.0 kg |
+| `ea07 01 0f 07 1e 00` | 2026-01-15 07:30:00 (the scale's local time) |
+| `03` | slot 3 |
+| `0501` | BMI 26.1 |
+| `d606` | height 1.750 m |
 
-Körperwerte `0x2A9C`, Beispiel `9803 7200 e61c c201 1c2f dc23 4e11`:
+Body composition `0x2A9C`, example `9803 c800 6b1d 9001 e02e 6022 8813`:
 
-| Bytes | Wert |
+| Bytes | Value |
 |---|---|
-| `9803` | Flags `0x0398`: BMR, Muskelanteil, Weichteilmasse, Körperwasser, Impedanz. **Kein Zeitstempel, kein Nutzer.** |
-| `7200` | Körperfett 11,4 % |
-| `e61c` | BMR 7398 kJ = 1768 kcal |
-| `c201` | Muskelanteil 45,0 % |
-| `1c2f` | Weichteilmasse 60,3 kg |
-| `dc23` | Körperwasser 45,9 kg (63,9 % von 71,8 kg) |
-| `4e11` | Impedanz 443,0 Ω |
+| `9803` | flags `0x0398`: BMR, muscle share, soft lean mass, body water, impedance. **No time stamp, no user.** |
+| `c800` | body fat 20.0 % |
+| `6b1d` | BMR 7531 kJ = 1800 kcal |
+| `9001` | muscle share 40.0 % |
+| `e02e` | soft lean mass 60.0 kg |
+| `6022` | body water 44.0 kg (55.0 % of 80.0 kg) |
+| `8813` | impedance 500.0 Ω |
 
-Das Körperwerte-Paket folgt direkt auf das Gewichts-Paket derselben Wiegung. Weil es weder
-Zeit noch Nutzer trägt, wird es dem unmittelbar vorher empfangenen Gewicht zugeordnet.
+The body composition packet follows directly on the weight packet of the same weighing. Since it
+carries neither time nor user, it is assigned to the weight received immediately before.
 
-## Ablauf, wie er funktioniert hat
-**Gespeicherte Wiegung abholen** (Wiegung ohne Verbindung, danach verbinden):
-verbinden → `0x2A9F`, `0x2A9D`, `0x2A9C` abonnieren → Consent → Gewicht und Körperwerte
-kommen innerhalb von 0,3 s, noch **vor** der Antwort `20 02 01`. Die Waage hatte die Wiegung
-selbst dem passenden Platz zugeordnet.
+## Sequences that worked
+**Fetch a stored weighing** (weighing without a connection, connect afterwards):
+connect → subscribe to `0x2A9F`, `0x2A9D`, `0x2A9C` → consent → weight and body composition
+arrive within 0.3 s, even **before** the answer `20 02 01`. The scale had assigned the weighing
+to the matching slot itself. Weighings taken before the first pairing arrive this way too.
 
-**Laufende Wiegung** (verbunden, bevor die Messung fertig ist):
-Consent → `0xFFF4` ← `00` → Messung abwarten → Gewicht, Körperwerte, dann `0xFFF4` = `01`.
+**Weighing in progress** (connected before the measurement is done):
+consent → `0xFFF4` ← `00` → wait for the measurement → weight, body composition, then
+`0xFFF4` = `01`.
 
-**Neuen Platz anlegen:**
-`0x2A9F` ← `01` PIN → Antwort mit Platznummer → Consent → Geburtsdatum `0x2A85`,
-Geschlecht `0x2A8C`, Größe `0x2A8E`, Aktivität `0xFFF2`, Change Increment `0x2A99` ← 1 →
-einmal wiegen (Referenzmessung).
+**Create a new slot:**
+`0x2A9F` ← `01` PIN → answer with slot number → consent → date of birth `0x2A85`,
+sex `0x2A8C`, height `0x2A8E`, activity `0xFFF2`, change increment `0x2A99` ← 1 →
+weigh once (reference measurement).
 
-Zeigt die Waage nach dem Wiegen „USE APP", konnte sie die Wiegung keinem Platz zuordnen.
+If the scale shows "USE APP" after weighing, it could not assign the weighing to a slot.
 
-## Offen
-- Mehrere Personen: Wem ordnet die Waage eine laufende Wiegung zu, wenn der Consent eines
-  anderen Platzes aktiv ist? Die Integration übernimmt in dem Fall nichts und fragt unter dem
-  richtigen Consent erneut. An der Waage ist das noch nicht geprüft.
-- Kopplung unter Home Assistant OS (BlueZ) ist nach dem Mac-Befund gebaut, dort aber noch
-  nicht gelaufen.
-- Bedeutung von `0xFFF5` (nach jeder Messung `0cffff3c0017`), `0xFFF0`, `0xFFF3`, `0xFFF7`.
-- Ob die Waage nach mehreren falschen PINs einen Platz sperrt.
+## Open questions
+- Several people: whom does the scale assign a running weighing to while another slot's consent
+  is active? The integration takes nothing in that case and asks again under the right consent.
+  Not yet verified on the scale.
+- Meaning of `0xFFF5` (a short notification after every measurement), `0xFFF0`, `0xFFF3`,
+  `0xFFF7`.
+- Whether the scale locks a slot after several wrong PINs.
