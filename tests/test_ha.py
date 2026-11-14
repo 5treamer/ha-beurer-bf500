@@ -2,6 +2,7 @@
 
 from datetime import datetime
 import json
+from pathlib import Path
 import time
 from unittest.mock import patch
 
@@ -172,6 +173,27 @@ async def test_sync_end_to_end_keeps_people_apart(hass: HomeAssistant, tmp_path)
     ):
         await coordinator.async_sync()
     assert len((folder / "MAX01.jsonl").read_text().splitlines()) == 1
+
+    # The troubleshooting record: each sync from start to end, per slot, no names or PINs.
+    events = coordinator.diag.recent()
+    first = [e["ev"] for e in events if e["run"] == 1]
+    assert first[0] == "sync_start" and first[-1] == "sync_end"
+    assert {"bond_before", "agent", "connect", "access", "fetch", "slot", "stored"} <= set(first)
+    slots = {e["slot"]: e for e in events if e["ev"] == "slot" and e["run"] == 1}
+    assert slots[1]["ok"] and slots[1]["measurements"] == 1 and not slots[3]["ok"]
+    diag_file = Path(hass.config.path("beurer_bf500")) / "diagnostics-aabbccddeeff.jsonl"
+    text = diag_file.read_text()
+    assert "sync_end" in text
+    for secret in ("Max", "Anna", "1234", "0042", "9999", "82.0"):
+        assert secret not in text
+
+    from custom_components.beurer_bf500.diagnostics import async_get_config_entry_diagnostics
+    dump = await async_get_config_entry_diagnostics(hass, entry)
+    flat = json.dumps(dump, default=str)
+    assert dump["entry"]["data"]["address"] == "**REDACTED**"
+    assert dump["persons"][0]["slot"] == 1 and dump["recent_events"]
+    for secret in ("AA:BB:CC:DD:EE:FF", "Max", "Anna", "1234", "0042"):
+        assert secret not in flat
 
     # After a restart the sensors show the last stored values again.
     assert await hass.config_entries.async_reload(entry.entry_id)

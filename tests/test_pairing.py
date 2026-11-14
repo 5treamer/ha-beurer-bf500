@@ -107,6 +107,9 @@ async def test_unpaired_scale_is_paired_once_set_is_pressed(hass, coordinator, m
     await _open(coordinator, scale, state=None, calls=calls)
     assert scale.pair_calls == 1
     assert "trust" in calls and "forget" not in calls  # kept as a trusted, stored pairing
+    evs = {e["ev"]: e for e in coordinator.diag.recent()}
+    assert evs["access"]["result"] == "not_paired" and evs["pairing"]["ok"] is True
+    assert evs["bond_after_pairing"]["known"] is False
     assert ir.async_get(hass).async_get_issue(DOMAIN, "pairing_failed") is None
 
 

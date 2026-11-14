@@ -11,6 +11,12 @@
   of failing on every weighing.
 - The pairing agent is in place on every connection, so a pairing that is needed again shows its
   code.
+- Troubleshooting record: every connection writes a few short events (adapter and signal,
+  pairing state before and after, connect time, access and pairing result, per-slot outcome) to
+  memory and to `/config/beurer_bf500/diagnostics-<scale>.jsonl` (at most 256 KB). No PINs,
+  codes, names or body values.
+- "Download diagnostics" on the integration: state, Bluetooth view of the scale and the recent
+  events in one file, with addresses and names redacted.
 - After the update, restart Home Assistant. A pairing made with 0.2.1 or earlier may have to be
   done once more.
 

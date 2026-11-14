@@ -160,7 +160,30 @@ files are part of regular HA backups (folder "Share").
 
 ## Troubleshooting
 
-Turn on debug logging, either in the UI (**Settings → Devices & services → Beurer BF 500 → ⋮ →
+### Information that is collected anyway
+
+Bluetooth problems are hard to see after the fact, so the integration keeps a small record of
+every connection, whether debug logging is on or not:
+
+- **What is recorded per weighing:** when the sync started and through which adapter (signal
+  strength), what Bluetooth knew about the pairing beforehand (adapter, paired, keys stored,
+  trusted), whether the pairing helper could be registered, how long connecting took and why it
+  failed, how access went (immediately, after a short wait with the stored pairing, refused,
+  not paired), whether the pairing code was shown and how pairing ended, the pairing state
+  afterwards, and per slot: accepted or refused, number of measurements and their times, how many
+  were new.
+- **Never recorded:** PINs, pairing codes, names, weights or other body values.
+- **Where:** the last 300 events in memory and in
+  `/config/beurer_bf500/diagnostics-<scale>.jsonl` (one line per event, at most 256 KB; the
+  oldest lines are dropped). The file survives restarts and is part of HA backups.
+- **Sharing it:** **Settings → Devices & services → Beurer BF 500 → ⋮ → Download diagnostics.**
+  The download contains the integration's state, what Bluetooth knows about the scale and the
+  recent events. The scale's address, the adapter's address and people's names are redacted.
+  Attach that file when reporting a problem.
+
+### Debug logging
+
+For even more detail (every message from the scale as hex), turn on debug logging, either in the UI (**Settings → Devices & services → Beurer BF 500 → ⋮ →
 Enable debug logging**; disabling it downloads the log) or in `configuration.yaml`:
 
 ```yaml
